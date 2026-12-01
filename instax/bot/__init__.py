@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import inspect
 import os
 import signal
@@ -28,6 +29,7 @@ from instax.instagram import Instagram
 from instax.logging import AuditLog, get_logger, setup_logging
 from instax.messaging import DMPoller, IncomingMessage
 from instax.middleware import Middleware, MiddlewareChain
+from instax.scheduler import Scheduler, create_store
 from instax.storage import KeyValueStore, SQLiteDatabase
 
 AsyncFunc = Callable[..., Any]
@@ -97,13 +99,28 @@ class Bot:
 
     # ------------------------------------------------------------------ subsystem hooks
     def _init_subsystems(self) -> None:
-        """Create the optional subsystems (scheduler, plugins, algorithms)."""
+        """Create the scheduler, plugin manager and algorithm engine for this bot."""
+        sc = self.config.scheduler
+        dsn = os.environ.get(sc.storage.dsn_env) if sc.storage.backend == "postgres" else None
+        store = create_store(sc.storage.backend, sqlite_path=self.config.resolve(sc.storage.path), dsn=dsn)
+        self.scheduler = Scheduler(
+            store, self._resolve_task, timezone=sc.timezone, poll_interval=sc.poll_interval,
+            max_workers=sc.max_workers, misfire_grace=sc.misfire_grace_seconds,
+            lock_timeout=sc.lock_timeout_seconds, emit=self._emit_from_service,
+        )
+
+    def _resolve_task(self, name: str) -> Callable[..., Any]:
+        return functools.partial(self.tasks.run, name)
 
     async def _start_subsystems(self) -> None:
-        """Start optional subsystems after login."""
+        """Start the subsystems after login."""
+        if self.config.scheduler.enabled:
+            await self.scheduler.start()
 
     async def _stop_subsystems(self) -> None:
-        """Stop optional subsystems before the client closes."""
+        """Stop the subsystems before the client closes."""
+        if self.scheduler.running:
+            await self.scheduler.stop(self.config.bot.shutdown_timeout)
 
     # ------------------------------------------------------------------ decorators
     def event(self, func: AsyncFunc) -> AsyncFunc:
@@ -344,6 +361,7 @@ class Bot:
                            for n, b in self.background_tasks.items()},
             "client": dict(self.client.stats, cooldown=round(self.client.cooldown_remaining)),
             "dm_polls": self._poller.polls if self._poller else 0,
+            "scheduler_running": self.scheduler.running,
         }
 
     def path(self, *parts: str) -> Path:
