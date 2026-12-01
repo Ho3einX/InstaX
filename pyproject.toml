@@ -1,0 +1,84 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "instax"
+version = "0.1.0"
+description = "Async Instagram automation framework built on instagrapi: bots, plugins, scheduler and rule engine."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Cipher X", email = "cipherho3einx@gmail.com" }]
+requires-python = ">=3.10"
+keywords = ["instagram", "instagrapi", "automation", "bot", "scheduler", "asyncio"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Typing :: Typed",
+]
+dependencies = [
+    "instagrapi>=3.2,<4",
+    "pydantic>=2.5,<3",
+    "PyYAML>=6.0",
+    "typer>=0.12",
+    "rich>=13.0",
+    "httpx>=0.27",
+    "packaging>=23.0",
+    "tzdata; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+keyring = ["keyring>=24"]
+jalali = ["jdatetime>=5.0"]
+postgres = ["asyncpg>=0.29"]
+media = ["Pillow>=10"]
+desktop = ["plyer>=2.1"]
+all = ["keyring>=24", "jdatetime>=5.0", "asyncpg>=0.29", "Pillow>=10", "plyer>=2.1"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5", "mypy>=1.10", "types-PyYAML", "build"]
+
+[project.scripts]
+instax = "instax.cli.main:main"
+
+[project.urls]
+Homepage = "https://github.com/Ho3einX/InstaX"
+Issues = "https://github.com/Ho3einX/InstaX/issues"
+
+[tool.setuptools.packages.find]
+include = ["instax*"]
+
+[tool.setuptools.package-data]
+instax = ["py.typed"]
+"instax.builtin_plugins" = ["*/plugin.json"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = ["live: talks to the real Instagram API (requires INSTAX_LIVE_TESTS=1)"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "SIM", "RUF"]
+ignore = ["S101", "S311", "S603", "S607", "RUF012", "B008", "S608", "UP007", "UP045"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B", "ASYNC"]
+"examples/*" = ["S"]
+
+[tool.mypy]
+python_version = "3.10"
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+ignore_missing_imports = true
+packages = ["instax"]
