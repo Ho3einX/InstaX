@@ -142,3 +142,39 @@ def test_main_turns_instax_errors_into_clean_exit(monkeypatch, capsys):
         cli_main.main()
     assert info.value.code == 1
     assert "bad config here" in capsys.readouterr().err
+
+
+@pytest.fixture
+def fake_keyring(monkeypatch):
+    import sys
+    import types
+
+    store: dict[tuple[str, str], str] = {}
+    mod = types.ModuleType("keyring")
+    mod.set_password = lambda service, key, value: store.__setitem__((service, key), value)
+    mod.get_password = lambda service, key: store.get((service, key))
+
+    def delete_password(service, key):
+        if (service, key) not in store:
+            raise KeyError(key)
+        del store[(service, key)]
+
+    mod.delete_password = delete_password
+    monkeypatch.setitem(sys.modules, "keyring", mod)
+    return store
+
+
+def test_auth_store_and_keyring_login_credentials(fake_keyring, monkeypatch):
+    from instax.client import load_credentials
+
+    result = runner.invoke(app, ["auth", "store", "@me", "--totp"], input="pw1\npw1\nSEED\n")
+    assert result.exit_code == 0, result.output
+    assert "pw1" not in result.output
+    assert fake_keyring[("instax", "me:password")] == "pw1"
+    monkeypatch.setenv("KR_USERNAME", "me")
+    monkeypatch.delenv("KR_PASSWORD", raising=False)
+    creds = load_credentials("KR_")
+    assert creds.password == "pw1" and creds.totp_seed == "SEED" and creds.source == "keyring"
+    result = runner.invoke(app, ["auth", "forget", "me"])
+    assert result.exit_code == 0 and "Removed 2" in result.output
+    assert load_credentials("KR_", required=False) is None

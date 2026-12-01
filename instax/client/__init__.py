@@ -6,7 +6,13 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from instax.client.adapter import READ_METHODS, WRITE_METHODS, InstagramClient, default_client_factory
-from instax.client.credentials import Credentials, keyring_available, load_credentials, store_in_keyring
+from instax.client.credentials import (
+    Credentials,
+    forget_keyring,
+    keyring_available,
+    load_credentials,
+    store_in_keyring,
+)
 from instax.client.errors import map_exception
 from instax.client.session import SessionStore
 from instax.config import InstagramConfig, InstaXConfig
@@ -90,6 +96,7 @@ __all__ = [
     "SessionStore",
     "build_client",
     "default_client_factory",
+    "forget_keyring",
     "keyring_available",
     "load_credentials",
     "map_exception",

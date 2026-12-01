@@ -56,6 +56,21 @@ def store_in_keyring(username: str, password: str, totp_seed: str | None = None)
         keyring.set_password(KEYRING_SERVICE, f"{username}:totp_seed", totp_seed)
 
 
+def forget_keyring(username: str) -> int:
+    """Delete the password and TOTP seed stored for ``username``. Returns how many entries were removed."""
+    try:
+        import keyring  # type: ignore[import-not-found,unused-ignore]
+    except ImportError as exc:
+        raise CredentialsError("Install the keyring extra: pip install 'instax[keyring]'") from exc
+    removed = 0
+    for key in ("password", "totp_seed"):
+        if keyring.get_password(KEYRING_SERVICE, f"{username}:{key}") is None:
+            continue
+        keyring.delete_password(KEYRING_SERVICE, f"{username}:{key}")
+        removed += 1
+    return removed
+
+
 def load_credentials(prefix: str = "INSTAX_", *, use_keyring: bool = True, required: bool = True) -> Credentials | None:
     """Read ``<prefix>USERNAME``/``PASSWORD``/``TOTP_SEED``/``TOTP_CODE``.
 

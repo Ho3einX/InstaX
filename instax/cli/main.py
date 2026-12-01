@@ -39,7 +39,9 @@ schedule_app = typer.Typer(help="Manage scheduled jobs.", no_args_is_help=True)
 review_app = typer.Typer(help="Approve or reject queued replies.", no_args_is_help=True)
 app.add_typer(plugin_app, name="plugin")
 app.add_typer(schedule_app, name="schedule")
+auth_app = typer.Typer(help="Store or remove credentials in the OS keyring.", no_args_is_help=True)
 app.add_typer(review_app, name="review")
+app.add_typer(auth_app, name="auth")
 
 ConfigOpt = typer.Option(None, "--config", "-c", help="Path to instax.yaml (default: $INSTAX_CONFIG or ./instax.yaml)")
 BotFileOpt = typer.Option(None, "--bot", "-b", help="Python file that defines `bot = Bot(...)` (default: ./bot.py)")
@@ -944,6 +946,39 @@ def version() -> None:
     except importlib.metadata.PackageNotFoundError:
         ig = "not installed"
     console.print(f"instax {__version__} (instagrapi {ig})")
+
+
+# --------------------------------------------------------------------------- auth (OS keyring)
+@auth_app.command("store")
+def auth_store(
+    username: str = typer.Argument(..., help="Instagram username"),
+    totp: bool = typer.Option(False, "--totp", help="Also store an authenticator (TOTP) seed for 2FA"),
+) -> None:
+    """Save the password (and optional TOTP seed) in the OS keyring instead of an env var.
+
+    Then set only INSTAX_USERNAME; InstaX reads the password from the keyring at login.
+    """
+    from instax.client import store_in_keyring
+
+    password = typer.prompt("Password", hide_input=True, confirmation_prompt=True)
+    seed = typer.prompt("TOTP seed", hide_input=True) if totp else None
+    try:
+        store_in_keyring(username.lstrip("@"), password, seed)
+    except InstaXError as exc:
+        raise fail(str(exc)) from exc
+    console.print(f"[green]Stored credentials for {username.lstrip('@')} in the OS keyring (service 'instax').[/]")
+
+
+@auth_app.command("forget")
+def auth_forget(username: str = typer.Argument(..., help="Instagram username")) -> None:
+    """Remove stored keyring credentials for a username."""
+    from instax.client import forget_keyring
+
+    try:
+        removed = forget_keyring(username.lstrip("@"))
+    except InstaXError as exc:
+        raise fail(str(exc)) from exc
+    console.print(f"Removed {removed} keyring entr{'y' if removed == 1 else 'ies'} for {username.lstrip('@')}.")
 
 
 def main() -> None:
