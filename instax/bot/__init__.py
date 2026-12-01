@@ -18,6 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from instax.algorithms import AlgorithmEngine
 from instax.bot.tasks import BackgroundTask, TaskFunc, TaskRegistry
 from instax.client import build_client
 from instax.client.adapter import InstagramClient
@@ -32,7 +33,7 @@ from instax.middleware import Middleware, MiddlewareChain
 from instax.notifications import LogNotifier, NotificationHub
 from instax.plugins.manager import PluginManager
 from instax.scheduler import Scheduler, create_store
-from instax.storage import KeyValueStore, SQLiteDatabase
+from instax.storage import KeyValueStore, RecordStore, SQLiteDatabase
 
 AsyncFunc = Callable[..., Any]
 
@@ -112,6 +113,7 @@ class Bot:
         )
         self.notifications = NotificationHub([LogNotifier()])
         self.plugins = PluginManager(self)
+        self.algorithms = AlgorithmEngine(instagram=self.instagram, records=RecordStore(self.db))
 
     def _resolve_task(self, name: str) -> Callable[..., Any]:
         return functools.partial(self.tasks.run, name)
@@ -119,12 +121,14 @@ class Bot:
     async def _start_subsystems(self) -> None:
         """Start the subsystems after login."""
         await self.plugins.load_enabled()
+        self.algorithms.attach(self.events)
         if self.config.scheduler.enabled:
             await self.scheduler.start()
 
     async def _stop_subsystems(self) -> None:
         """Stop the subsystems before the client closes."""
         await self.plugins.unload_all()
+        self.algorithms.detach(self.events)
         if self.scheduler.running:
             await self.scheduler.stop(self.config.bot.shutdown_timeout)
 
@@ -370,6 +374,7 @@ class Bot:
             "dm_polls": self._poller.polls if self._poller else 0,
             "scheduler_running": self.scheduler.running,
             "plugins": sorted(self.plugins.loaded),
+            "algorithms": [a.name for a in self.algorithms.list()],
         }
 
     def path(self, *parts: str) -> Path:
