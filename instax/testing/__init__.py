@@ -465,4 +465,31 @@ class FakeInstagrapi:
         return True
 
 
-__all__ = ["FakeInstagrapi"]
+def use_fake_client(bot: Any, fake: FakeInstagrapi | None = None, *, min_delay: float = 0.0) -> FakeInstagrapi:
+    """Swap a bot's Instagram connection for an in-memory :class:`FakeInstagrapi`.
+
+    Call it before ``bot.start()``. Nothing is sent to Instagram afterwards: logins,
+    uploads, comments and DMs all go to the fake, which records every call
+    (``fake.called("photo_upload")``). Handy for trying an example or a bot script
+    without an account, and for tests::
+
+        from instax.testing import use_fake_client
+        fake = use_fake_client(bot)
+        fake.add_media("hello", like_count=5)
+    """
+    from instax.client.credentials import Credentials
+
+    if bot.started:
+        raise RuntimeError("use_fake_client() must be called before bot.start()")
+    fake = fake or FakeInstagrapi()
+    client = bot.client
+    client._client = fake
+    client._credentials = Credentials(fake.username, "fake-password")
+    client._credentials_loader = None
+    client.min_delay = min_delay
+    if client.session is not None:
+        client.session = None  # never read or write a real session file for a fake account
+    return fake
+
+
+__all__ = ["FakeInstagrapi", "use_fake_client"]
