@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import itertools
 import threading
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -447,8 +448,8 @@ class FakeInstagrapi:
     def direct_send(
         self,
         text: str,
-        user_ids: list[int] = (),
-        thread_ids: list[int] = (),  # type: ignore[assignment]
+        user_ids: Sequence[int] = (),
+        thread_ids: Sequence[int] = (),
         **kwargs: Any,
     ) -> DirectMessage:
         self._record("direct_send", text, user_ids=list(user_ids), thread_ids=list(thread_ids))

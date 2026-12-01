@@ -72,7 +72,7 @@ ignore = ["S101", "S311", "S603", "S607", "RUF012", "B008", "S608", "UP007", "UP
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "B", "ASYNC", "RUF059", "RUF007"]
-"examples/*" = ["S"]
+"examples/*" = ["S", "ASYNC240"]
 
 [tool.mypy]
 python_version = "3.10"

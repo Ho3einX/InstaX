@@ -1,0 +1,11 @@
+{
+  "name": "hello_world",
+  "version": "1.0.0",
+  "description": "Example third-party plugin: a command, an event listener, a task and config",
+  "author": "Cipher X",
+  "entry": "plugin:HelloWorld",
+  "instax": ">=0.1,<2",
+  "dependencies": {},
+  "python_requires": [],
+  "permissions": ["account.read", "commands", "events", "storage", "tasks"]
+}

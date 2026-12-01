@@ -44,6 +44,8 @@ def test_init_creates_safe_project(project):
 
 
 def test_doctor(project, monkeypatch):
+    monkeypatch.delenv("INSTAX_USERNAME", raising=False)
+    monkeypatch.delenv("INSTAX_PASSWORD", raising=False)
     result = runner.invoke(app, ["doctor"])
     assert result.exit_code == 1 and "cannot log in" in result.output
     monkeypatch.setenv("INSTAX_USERNAME", "u")

@@ -77,11 +77,11 @@ def bot_config(tmp_path: Path, **overrides) -> dict:
 
 
 def make_bot(tmp_path: Path, fake: FakeInstagrapi | None = None, **overrides):
-    import os
 
     from instax import Bot
+    from instax.client import Credentials
 
-    os.environ.setdefault("INSTAX_USERNAME", "fake_account")
-    os.environ.setdefault("INSTAX_PASSWORD", "pw")
     fake = fake or FakeInstagrapi()
-    return fake, Bot(bot_config(tmp_path, **overrides), instagrapi_client=fake)
+    bot = Bot(bot_config(tmp_path, **overrides), instagrapi_client=fake)
+    bot.client._credentials = Credentials("fake_account", "pw")
+    return fake, bot

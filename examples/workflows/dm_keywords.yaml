@@ -1,0 +1,26 @@
+# Load with the workflow plugin (plugins.config.workflow.workflow_dir: workflows)
+workflows:
+  - name: price-question
+    description: Queue a reply for price questions and alert the owner
+    trigger:
+      event: message
+      condition:
+        any:
+          - {field: text, op: contains_any, value: [price, "how much", "قیمت"]}
+          - {field: text, op: regex, value: "cost\\??$"}
+    cooldown_seconds: 3600
+    cooldown_key: thread_id
+    actions:
+      - type: review_dm_reply
+        text: "Hi {username}, thanks for asking! Our price list is in the highlights."
+      - type: notify
+        title: Price question
+        message: "{username}: {text}"
+  - name: publish-alert
+    trigger:
+      event: plugin.daily_publisher.failed
+    actions:
+      - type: notify
+        level: error
+        title: Daily publish failed
+        message: "{error}"
