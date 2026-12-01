@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import logging
 import random
 import time
 from collections.abc import Callable
@@ -54,6 +55,8 @@ READ_METHODS = frozenset(
         "user_medias",
         "media_info",
         "media_comments",
+        "explore_page",
+        "explore_reels",
         "direct_threads",
         "direct_thread",
         "direct_messages",
@@ -85,6 +88,41 @@ WRITE_METHODS = frozenset(
 )
 
 EventCallback = Callable[[str, dict[str, Any]], Any]
+
+
+def _iter_explore_media(node: Any) -> Any:
+    if isinstance(node, dict):
+        media = node.get("media")
+        if isinstance(media, dict) and media.get("pk") and media.get("code"):
+            yield media
+        for key, value in node.items():
+            if key != "media":
+                yield from _iter_explore_media(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _iter_explore_media(value)
+
+
+def medias_from_explore_response(raw: Any, amount: int = 20) -> list[MediaItem]:
+    """Extract unique ``MediaItem``s from a raw ``discover/topical_explore`` response."""
+    from instagrapi.extractors import extract_media_v1
+
+    out: list[MediaItem] = []
+    seen: set[str] = set()
+    for data in _iter_explore_media(raw):
+        pk = str(data.get("pk"))
+        if pk in seen:
+            continue
+        seen.add(pk)
+        try:
+            item = MediaItem.from_ig(extract_media_v1(data))
+        except Exception as exc:  # one malformed entry must not hide the rest
+            logging.getLogger("instax.client").debug("skipping explore entry %s: %s", pk, exc)
+            continue
+        out.append(item)
+        if amount and len(out) >= amount:
+            break
+    return out
 
 
 def default_client_factory(proxy: str | None = None, **kwargs: Any) -> Any:
@@ -491,6 +529,20 @@ class InstagramClient:
             self._dry("media_delete", media_id=media_id)
             return True
         return bool(await self.call("media_delete", media_id))
+
+    # ------------------------------------------------------------------ explore (read-only)
+    async def explore_page_medias(self, amount: int = 20) -> list[MediaItem]:
+        """Posts from the logged-in account's Explore page (instagrapi ``explore_page``).
+
+        ``explore_page`` returns Instagram's raw sectional response, whose layout changes
+        between app versions, so every media object found anywhere in it is extracted.
+        """
+        raw = await self.call("explore_page")
+        return medias_from_explore_response(raw, amount)
+
+    async def explore_reels(self, amount: int = 10) -> list[MediaItem]:
+        """Reels from the Explore reels tab (instagrapi ``explore_reels``)."""
+        return [MediaItem.from_ig(m) for m in await self.call("explore_reels", amount)][:amount]
 
     # ------------------------------------------------------------------ comments
     async def media_comments(self, media_id: str, amount: int = 20) -> list[CommentItem]:

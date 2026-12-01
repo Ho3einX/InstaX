@@ -55,6 +55,7 @@ class FakeInstagrapi:
         self.comments: dict[str, list[Comment]] = {}
         self.threads: dict[str, DirectThread] = {}
         self.delay = 0.0
+        self.explore_medias: list[Media] = []
 
     # ------------------------------------------------------------------ test controls
     def fail_next(self, method: str, exc: BaseException, times: int = 1) -> None:
@@ -120,6 +121,45 @@ class FakeInstagrapi:
         )
         self.medias.insert(0, media)
         return media
+
+    def add_explore_media(
+        self, owner: str, caption: str = "", like_count: int = 0, comment_count: int = 0, media_type: int = 1
+    ) -> Media:
+        """Add a post by another account to the fake Explore page."""
+        user = next((u for u in self.users.values() if u.username == owner), None) or self.add_user(owner)
+        pk = self.next_id()
+        media = Media(
+            pk=pk,
+            id=f"{pk}_{user.pk}",
+            code=f"E{pk}",
+            taken_at=_now(),
+            media_type=media_type,
+            product_type="clips" if media_type == 2 else "",
+            user=user,
+            like_count=like_count,
+            comment_count=comment_count,
+            caption_text=caption,
+            usertags=[],
+            sponsor_tags=[],
+        )
+        self.explore_medias.append(media)
+        return media
+
+    def explore_page(self) -> dict[str, Any]:
+        """Mimic the raw sectional ``discover/topical_explore/`` response."""
+        self._record("explore_page")
+        items = [{"media": _media_to_raw(m)} for m in self.explore_medias]
+        return {
+            "sectional_items": [
+                {"layout_type": "media_grid", "layout_content": {"medias": items[i : i + 3]}}
+                for i in range(0, len(items), 3)
+            ],
+            "status": "ok",
+        }
+
+    def explore_reels(self, amount: int = 10, last_media_pk: int = 0) -> list[Media]:
+        self._record("explore_reels", amount)
+        return [m for m in self.explore_medias if m.media_type == 2][: amount or None]
 
     def add_comment(self, media_id: str, username: str, text: str) -> Comment:
         user = next((u for u in self.users.values() if u.username == username), None) or self.add_user(username)
@@ -493,3 +533,21 @@ def use_fake_client(bot: Any, fake: FakeInstagrapi | None = None, *, min_delay: 
 
 
 __all__ = ["FakeInstagrapi", "use_fake_client"]
+
+
+def _media_to_raw(m: Media) -> dict[str, Any]:
+    """Shape a Media like the private API's media dict, so ``extract_media_v1`` accepts it."""
+    return {
+        "pk": int(m.pk),
+        "id": m.id,
+        "code": m.code,
+        "taken_at": int(m.taken_at.timestamp()),
+        "media_type": m.media_type,
+        "product_type": m.product_type,
+        "user": {"pk": str(m.user.pk), "username": m.user.username, "full_name": m.user.full_name or ""},
+        "like_count": m.like_count,
+        "comment_count": m.comment_count,
+        "caption": {"text": m.caption_text} if m.caption_text else None,
+        "usertags": {"in": []},
+        "image_versions2": {"candidates": [{"url": "https://example.invalid/thumb.jpg", "width": 640, "height": 640}]},
+    }

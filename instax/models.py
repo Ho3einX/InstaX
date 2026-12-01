@@ -118,6 +118,7 @@ class MediaItem(_Base):
     thumbnail_url: str | None = None
     location_name: str | None = None
     owner_pk: str | None = None
+    owner_username: str | None = None
 
     @property
     def kind(self) -> str:
@@ -154,6 +155,7 @@ class MediaItem(_Base):
             thumbnail_url=_s(getattr(m, "thumbnail_url", None)),
             location_name=getattr(loc, "name", None) if loc else None,
             owner_pk=str(user.pk) if user is not None and getattr(user, "pk", None) else None,
+            owner_username=getattr(user, "username", None) if user is not None else None,
         )
 
 

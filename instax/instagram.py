@@ -130,6 +130,19 @@ class Instagram:
     async def edit_caption(self, media_id: str, caption: str) -> dict[str, Any]:
         return await self.client.media_edit(media_id, caption)
 
+    # ------------------------------------------------------------------ explore (read-only)
+    async def explore(self, amount: int = 20, *, source: str = "feed") -> list[MediaItem]:
+        """Read what Instagram shows this account on Explore.
+
+        ``source="feed"`` reads the Explore grid, ``"reels"`` the Explore reels tab.
+        Read-only: nothing here likes, follows or comments.
+        """
+        if source == "reels":
+            return await self.client.explore_reels(amount)
+        if source != "feed":
+            raise ValueError("source must be 'feed' or 'reels'")
+        return await self.client.explore_page_medias(amount)
+
     # ------------------------------------------------------------------ comments
     async def media_comments(self, media_id: str, amount: int = 50) -> list[CommentItem]:
         return await self.comments.comments(media_id, amount)
