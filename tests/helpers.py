@@ -49,3 +49,28 @@ async def make_instagram(tmp_path: Path, fake: FakeInstagrapi | None = None, **c
     ig = Instagram(client, db)
     await ig.login()
     return fake, ig, db
+
+
+def bot_config(tmp_path: Path, **overrides) -> dict:
+    cfg = {
+        "bot": {"name": "testbot", "data_dir": str(tmp_path / "data"), "owners": ["owner"]},
+        "instagram": {"session_file": str(tmp_path / "data/session.json"), "min_request_delay": 0,
+                      "dm_polling": {"enabled": False}},
+        "scheduler": {"storage": {"path": str(tmp_path / "data/jobs.db")}, "poll_interval": 0.05},
+        "plugins": {"directory": str(tmp_path / "plugins"), "state_file": str(tmp_path / "data/plugins.json")},
+        "logging": {"file": None, "audit_file": str(tmp_path / "logs/audit.jsonl"), "level": "WARNING"},
+    }
+    for section, values in overrides.items():
+        cfg.setdefault(section, {}).update(values)
+    return cfg
+
+
+def make_bot(tmp_path: Path, fake: FakeInstagrapi | None = None, **overrides):
+    import os
+
+    from instax import Bot
+
+    os.environ.setdefault("INSTAX_USERNAME", "fake_account")
+    os.environ.setdefault("INSTAX_PASSWORD", "pw")
+    fake = fake or FakeInstagrapi()
+    return fake, Bot(bot_config(tmp_path, **overrides), instagrapi_client=fake)

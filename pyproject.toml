@@ -63,7 +63,7 @@ testpaths = ["tests"]
 markers = ["live: talks to the real Instagram API (requires INSTAX_LIVE_TESTS=1)"]
 
 [tool.ruff]
-line-length = 110
+line-length = 120
 target-version = "py310"
 
 [tool.ruff.lint]
