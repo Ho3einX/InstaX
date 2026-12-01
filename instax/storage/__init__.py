@@ -38,9 +38,7 @@ class KeyValueStore:
 
     async def get(self, key: str, default: Any = None) -> Any:
         await self._ready()
-        row = await self.db.fetchone(
-            "SELECT value FROM kv WHERE namespace=? AND key=?", (self.namespace, key)
-        )
+        row = await self.db.fetchone("SELECT value FROM kv WHERE namespace=? AND key=?", (self.namespace, key))
         return json.loads(row["value"]) if row else default
 
     async def set(self, key: str, value: Any) -> None:

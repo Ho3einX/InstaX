@@ -11,6 +11,8 @@ execution history and duplicate prevention (DB lock + unique run key).
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import functools
 import json
 import os
 import socket
@@ -104,6 +106,7 @@ class Scheduler:
         self._stop = asyncio.Event()
         self._wake = asyncio.Event()
         self._loop_task: asyncio.Task[Any] | None = None
+        self._bg: set[asyncio.Future[Any]] = set()
         self._ready = False
 
     # ------------------------------------------------------------------ declaration helpers (sync)
@@ -111,8 +114,9 @@ class Scheduler:
         return self.declare(task, DailyTrigger(time, kw.pop("tz", self.timezone)), **kw)
 
     def weekly(self, days: list[str] | str, time: str, task: str, **kw: Any) -> Job:
-        return self.declare(task, WeeklyTrigger(days if isinstance(days, list) else [days], time,
-                                                kw.pop("tz", self.timezone)), **kw)
+        return self.declare(
+            task, WeeklyTrigger(days if isinstance(days, list) else [days], time, kw.pop("tz", self.timezone)), **kw
+        )
 
     def monthly(self, day: int, time: str, task: str, **kw: Any) -> Job:
         return self.declare(task, MonthlyTrigger(day, time, kw.pop("tz", self.timezone)), **kw)
@@ -167,11 +171,20 @@ class Scheduler:
             self.log.warning("one-time job %s is in the past; it will not run unless it is already pending", name)
             status = JOB_COMPLETED
         return Job(
-            id=f"job_{name}", name=name, task=task, trigger=trigger.to_dict(), kwargs=dict(kwargs or {}),
-            status=status, priority=priority,
+            id=f"job_{name}",
+            name=name,
+            task=task,
+            trigger=trigger.to_dict(),
+            kwargs=dict(kwargs or {}),
+            status=status,
+            priority=priority,
             next_run=nxt.timestamp() if nxt else None,
             retry=(retry or RetryPolicy(max_attempts=3, base_delay=60, max_delay=3600)).to_dict(),
-            misfire=misfire, misfire_grace=misfire_grace, max_runs=max_runs, timeout=timeout, owner=owner,
+            misfire=misfire,
+            misfire_grace=misfire_grace,
+            max_runs=max_runs,
+            timeout=timeout,
+            owner=owner,
         )
 
     def declare(self, task: str, trigger: Trigger, **kw: Any) -> Job:
@@ -182,7 +195,9 @@ class Scheduler:
         job = self.build_job(task, trigger, **kw)
         self._declared[job.name] = job
         if self._ready:
-            asyncio.ensure_future(self._persist_declared(job))
+            fut = asyncio.ensure_future(self._persist_declared(job))
+            self._bg.add(fut)
+            fut.add_done_callback(self._bg.discard)
         return job
 
     async def add_job(self, task: str, trigger: Trigger, **kw: Any) -> Job:
@@ -223,8 +238,12 @@ class Scheduler:
         job = await self.get(job_id)
         trigger = Trigger.from_dict(job.trigger)
         nxt = trigger.next_fire(datetime.fromtimestamp(self.clock(), UTC))
-        await self.store.update_job(job.id, status=JOB_ACTIVE if nxt else JOB_COMPLETED,
-                                    next_run=nxt.timestamp() if nxt else None, retry_attempt=0)
+        await self.store.update_job(
+            job.id,
+            status=JOB_ACTIVE if nxt else JOB_COMPLETED,
+            next_run=nxt.timestamp() if nxt else None,
+            retry_attempt=0,
+        )
         self._wake.set()
 
     async def remove(self, job_id: str) -> bool:
@@ -267,7 +286,7 @@ class Scheduler:
             await self._loop_task
             self._loop_task = None
         if self._running:
-            done, pending = await asyncio.wait(list(self._running.values()), timeout=timeout)
+            _done, pending = await asyncio.wait(list(self._running.values()), timeout=timeout)
             for t in pending:
                 t.cancel()
             if pending:
@@ -286,10 +305,8 @@ class Scheduler:
             except Exception:
                 self.log.exception("scheduler tick failed")
             self._wake.clear()
-            try:
+            with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), self.poll_interval)
-            except asyncio.TimeoutError:
-                pass
 
     async def tick(self) -> int:
         """Start every due job (respecting max_workers). Returns how many were started."""
@@ -313,25 +330,46 @@ class Scheduler:
                     self.log.info("job %s missed %s; running once now", job.name, _fmt(scheduled))
             task = asyncio.create_task(self._execute(job, scheduled), name=f"instax-job-{job.name}")
             self._running[job.id] = task
-            task.add_done_callback(lambda _t, jid=job.id: self._running.pop(jid, None))
+            task.add_done_callback(functools.partial(self._forget, job.id))
             started += 1
         return started
 
+    def _forget(self, job_id: str, _task: asyncio.Task[Any]) -> None:
+        self._running.pop(job_id, None)
+
     async def _record_missed(self, job: Job, scheduled: float, now: float) -> None:
-        run = JobRun(job_id=job.id, run_key=f"{job.id}:{scheduled:.3f}:missed", scheduled_for=scheduled,
-                     started_at=now, status=RUN_MISSED, finished_at=now, error="missed while offline")
+        run = JobRun(
+            job_id=job.id,
+            run_key=f"{job.id}:{scheduled:.3f}:missed",
+            scheduled_for=scheduled,
+            started_at=now,
+            status=RUN_MISSED,
+            finished_at=now,
+            error="missed while offline",
+        )
         await self.store.add_run(run)
         nxt = Trigger.from_dict(job.trigger).next_fire(datetime.fromtimestamp(now, UTC))
-        await self.store.release(job.id, self.owner, next_run=nxt.timestamp() if nxt else None,
-                                 status=JOB_ACTIVE if nxt else JOB_COMPLETED, last_status=RUN_MISSED)
+        await self.store.release(
+            job.id,
+            self.owner,
+            next_run=nxt.timestamp() if nxt else None,
+            status=JOB_ACTIVE if nxt else JOB_COMPLETED,
+            last_status=RUN_MISSED,
+        )
         await self._event("job.missed", job, scheduled_for=scheduled)
 
     async def _execute(self, job: Job, scheduled: float) -> None:
         async with self._sem:
             attempt = job.retry_attempt + 1
             started = self.clock()
-            run = JobRun(job_id=job.id, run_key=f"{job.id}:{scheduled:.3f}:{attempt}", scheduled_for=scheduled,
-                         started_at=started, attempt=attempt, status=RUN_RUNNING)
+            run = JobRun(
+                job_id=job.id,
+                run_key=f"{job.id}:{scheduled:.3f}:{attempt}",
+                scheduled_for=scheduled,
+                started_at=started,
+                attempt=attempt,
+                status=RUN_RUNNING,
+            )
             if not await self.store.add_run(run):
                 self.log.warning("duplicate run %s prevented", run.run_key)
                 await self.store.release(job.id, self.owner)
@@ -353,17 +391,18 @@ class Scheduler:
             finished = self.clock()
             assert run.id is not None
             if error is None:
-                await self.store.finish_run(run.id, status=RUN_SUCCESS, finished_at=finished,
-                                            duration=finished - started, result=_short(result))
+                await self.store.finish_run(
+                    run.id, status=RUN_SUCCESS, finished_at=finished, duration=finished - started, result=_short(result)
+                )
                 await self._after_success(job, scheduled, finished)
                 await self._event("job.succeeded", job, attempt=attempt, duration=finished - started)
             else:
                 err_text = f"{type(error).__name__}: {error}"
-                await self.store.finish_run(run.id, status=RUN_FAILED, finished_at=finished,
-                                            duration=finished - started, error=err_text[:2000])
+                await self.store.finish_run(
+                    run.id, status=RUN_FAILED, finished_at=finished, duration=finished - started, error=err_text[:2000]
+                )
                 await self._after_failure(job, scheduled, finished, error, attempt)
-                await self._event("job.failed", job, attempt=attempt, error=err_text,
-                                  error_type=type(error).__name__)
+                await self._event("job.failed", job, attempt=attempt, error=err_text, error_type=type(error).__name__)
 
     def _next_regular(self, job: Job, scheduled: float, now: float) -> float | None:
         trigger = Trigger.from_dict(job.trigger)
@@ -376,27 +415,52 @@ class Scheduler:
         nxt = self._next_regular(job, scheduled, now)
         done = nxt is None or (job.max_runs is not None and run_count >= job.max_runs)
         await self.store.release(
-            job.id, self.owner, run_count=run_count, fail_count=0, retry_attempt=0, last_run=now,
-            last_status=RUN_SUCCESS, last_error=None, next_run=None if done else nxt,
+            job.id,
+            self.owner,
+            run_count=run_count,
+            fail_count=0,
+            retry_attempt=0,
+            last_run=now,
+            last_status=RUN_SUCCESS,
+            last_error=None,
+            next_run=None if done else nxt,
             status=JOB_COMPLETED if done else JOB_ACTIVE,
         )
 
-    async def _after_failure(self, job: Job, scheduled: float, now: float, error: BaseException,
-                             attempt: int) -> None:
+    async def _after_failure(self, job: Job, scheduled: float, now: float, error: BaseException, attempt: int) -> None:
         policy = job.retry_policy
         retryable = not isinstance(error, (SchedulerError, TaskNotRegisteredError))
         if retryable and attempt < policy.max_attempts:
             wait = policy.delay(attempt, minimum=float(getattr(error, "retry_after", 0.0) or 0.0))
-            self.log.warning("job %s failed (attempt %d/%d), retrying in %.0fs: %s", job.name, attempt,
-                             policy.max_attempts, wait, error)
-            await self.store.release(job.id, self.owner, retry_attempt=attempt, next_run=now + wait,
-                                     last_status=RUN_FAILED, last_error=str(error)[:500], last_run=now)
+            self.log.warning(
+                "job %s failed (attempt %d/%d), retrying in %.0fs: %s",
+                job.name,
+                attempt,
+                policy.max_attempts,
+                wait,
+                error,
+            )
+            await self.store.release(
+                job.id,
+                self.owner,
+                retry_attempt=attempt,
+                next_run=now + wait,
+                last_status=RUN_FAILED,
+                last_error=str(error)[:500],
+                last_run=now,
+            )
             return
         nxt = self._next_regular(job, scheduled, now)
         self.log.error("job %s failed after %d attempt(s): %s", job.name, attempt, error)
         await self.store.release(
-            job.id, self.owner, retry_attempt=0, fail_count=job.fail_count + 1, last_run=now,
-            last_status=RUN_FAILED, last_error=str(error)[:500], next_run=nxt,
+            job.id,
+            self.owner,
+            retry_attempt=0,
+            fail_count=job.fail_count + 1,
+            last_run=now,
+            last_status=RUN_FAILED,
+            last_error=str(error)[:500],
+            next_run=nxt,
             status=JOB_ACTIVE if nxt else JOB_FAILED,
         )
 
@@ -426,8 +490,9 @@ def _fmt(ts: float) -> str:
     return datetime.fromtimestamp(ts, UTC).isoformat()
 
 
-def create_store(backend: str, *, sqlite_path: str | os.PathLike[str] | None = None, dsn: str | None = None,
-                 db: Any = None) -> JobStore:
+def create_store(
+    backend: str, *, sqlite_path: str | os.PathLike[str] | None = None, dsn: str | None = None, db: Any = None
+) -> JobStore:
     if backend == "postgres":
         if not dsn:
             raise SchedulerError("PostgreSQL backend selected but no DSN found in the configured env var")

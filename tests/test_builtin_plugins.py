@@ -20,15 +20,24 @@ async def started_bot(tmp_path, plugins, config=None, fake=None):
 def dm(text, username="alice", thread="900", msg_id="1"):
     user = UserSummary(pk="55", username=username)
     thread_item = DirectThreadItem(id=thread, pk=thread, users=[user])
-    return IncomingMessage(DirectMessageItem(id=msg_id, thread_id=thread, user_id="55", text=text, timestamp=None),
-                           thread_item, user)
+    return IncomingMessage(
+        DirectMessageItem(id=msg_id, thread_id=thread, user_id="55", text=text, timestamp=None), thread_item, user
+    )
 
 
 def test_all_builtins_discovered(tmp_path):
     _, bot = make_bot(tmp_path)
     names = bot.plugins.builtin_names()
-    assert names == ["analytics", "auto_reply", "backup", "content_manager", "daily_publisher", "notifications",
-                     "smart_comments", "workflow"]
+    assert names == [
+        "analytics",
+        "auto_reply",
+        "backup",
+        "content_manager",
+        "daily_publisher",
+        "notifications",
+        "smart_comments",
+        "workflow",
+    ]
     for n in names:
         info = bot.plugins.info(n)
         assert info.builtin and info.approved and info.version == "1.0.0"
@@ -75,10 +84,16 @@ async def test_daily_publisher_folder_queue_calendar(tmp_path):
     make_jpeg(album / "a.jpg")
     make_jpeg(album / "b.jpg")
     make_mp4(media / "03_clip.mp4")
-    cfg = {"daily_publisher": {"media_dir": str(media), "publish_time": "18:00",
-                               "caption_templates": ["Hello {name} on {weekday}"],
-                               "hashtag_presets": {"travel": ["travel", "sea", "sun"]}, "default_preset": "travel",
-                               "hashtags_per_post": 2}}
+    cfg = {
+        "daily_publisher": {
+            "media_dir": str(media),
+            "publish_time": "18:00",
+            "caption_templates": ["Hello {name} on {weekday}"],
+            "hashtag_presets": {"travel": ["travel", "sea", "sun"]},
+            "default_preset": "travel",
+            "hashtags_per_post": 2,
+        }
+    }
     fake, bot = await started_bot(tmp_path, ["daily_publisher"], cfg)
     plugin = bot.plugins.loaded["daily_publisher"]
     cal = await plugin.calendar(3)
@@ -123,9 +138,11 @@ async def test_content_manager(tmp_path):
     (lib / "food").mkdir(parents=True)
     make_jpeg(lib / "food" / "pizza.jpg")
     make_jpeg(lib / "loose.jpg")
-    fake, bot = await started_bot(tmp_path, ["content_manager"],
-                                  {"content_manager": {"library_dirs": [str(lib)],
-                                                       "hashtag_groups": {"food": ["#Food", "yum"]}}})
+    fake, bot = await started_bot(
+        tmp_path,
+        ["content_manager"],
+        {"content_manager": {"library_dirs": [str(lib)], "hashtag_groups": {"food": ["#Food", "yum"]}}},
+    )
     cm = bot.plugins.loaded["content_manager"]
     assert (await cm.scan())["added"] == 2
     assert await cm.categories() == {"food": 1, "uncategorized": 1}
@@ -133,8 +150,7 @@ async def test_content_manager(tmp_path):
     assert (await cm.library(tag="beach"))[0]["category"] == "travel"
     await cm.save_caption("summer", "Hot days")
     assert (await cm.captions("summer")) == {"summer": ["Hot days"]}
-    draft = await cm.create_draft(str(lib / "food" / "pizza.jpg"), "Pizza night", hashtag_group="food",
-                                  category="food")
+    draft = await cm.create_draft(str(lib / "food" / "pizza.jpg"), "Pizza night", hashtag_group="food", category="food")
     assert draft.hashtags == ["food", "yum"] and draft.status == "ready"
     assert "Pizza night" in (await bot.invoke("drafts")).replies[0]
     assert (await bot.invoke("hashtags food add dinner")).replies[0] == "#food #yum #dinner"
@@ -173,10 +189,15 @@ async def test_smart_comments_review_flow(tmp_path):
 
 
 async def test_auto_reply_approval_and_auto(tmp_path):
-    cfg = {"auto_reply": {"rules": [
-        {"name": "price", "keywords": ["price", "how much"], "reply": "Hi {username}, prices are in our bio"},
-        {"name": "hours", "keywords": ["open"], "reply": "We are open 9-18", "approval": False},
-    ], "thread_cooldown_seconds": 60}}
+    cfg = {
+        "auto_reply": {
+            "rules": [
+                {"name": "price", "keywords": ["price", "how much"], "reply": "Hi {username}, prices are in our bio"},
+                {"name": "hours", "keywords": ["open"], "reply": "We are open 9-18", "approval": False},
+            ],
+            "thread_cooldown_seconds": 60,
+        }
+    }
     fake, bot = await started_bot(tmp_path, ["auto_reply"], cfg)
     fake.add_incoming_dm("alice", "seed", thread_id="900")
     await bot.handle_message(dm("what's the price?"))

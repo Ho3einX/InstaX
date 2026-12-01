@@ -27,6 +27,7 @@ import tempfile
 import time
 import types
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -162,15 +163,23 @@ class PluginManager:
         m = self.manifest(name)
         inst = self.state["installed"].get(name, {})
         return PluginInfo(
-            name=name, version=m.version, description=m.description,
+            name=name,
+            version=m.version,
+            description=m.description,
             source=inst.get("source", "builtin" if self.is_builtin(name) else "?"),
-            path=str(self.plugin_path(name)), builtin=self.is_builtin(name), installed=self.is_installed(name),
-            enabled=name in self.state["enabled"], approved=self.is_approved(name), loaded=name in self.loaded,
-            permissions=list(m.permissions), dependencies=dict(m.dependencies),
-            errors=self.loaded[name].errors if name in self.loaded else 0, load_error=self.load_errors.get(name),
+            path=str(self.plugin_path(name)),
+            builtin=self.is_builtin(name),
+            installed=self.is_installed(name),
+            enabled=name in self.state["enabled"],
+            approved=self.is_approved(name),
+            loaded=name in self.loaded,
+            permissions=list(m.permissions),
+            dependencies=dict(m.dependencies),
+            errors=self.loaded[name].errors if name in self.loaded else 0,
+            load_error=self.load_errors.get(name),
         )
 
-    def list(self) -> list[PluginInfo]:
+    def list_plugins(self) -> list[PluginInfo]:
         out = []
         for name in self.known():
             try:
@@ -208,12 +217,21 @@ class PluginManager:
                     self.directory.mkdir(parents=True, exist_ok=True)
                     shutil.copytree(staged, dest, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
                 self.state["installed"][manifest.name] = {
-                    "source": kind, "ref": ref, "version": manifest.version, "installed_at": time.time(),
+                    "source": kind,
+                    "ref": ref,
+                    "version": manifest.version,
+                    "installed_at": time.time(),
                 }
                 self.state["approvals"].pop(manifest.name, None)
                 self._save()
-            self.bot.audit.record("plugin_installed", actor=by, target=manifest.name, source=kind,
-                                  version=manifest.version, permissions=manifest.permissions)
+            self.bot.audit.record(
+                "plugin_installed",
+                actor=by,
+                target=manifest.name,
+                source=kind,
+                version=manifest.version,
+                permissions=manifest.permissions,
+            )
         if approve:
             await self.approve(manifest.name, by=by)
         return manifest
@@ -267,8 +285,19 @@ class PluginManager:
             return root
         if kind == "pypi":
             dl = tmp / "dl"
-            await self._run(sys.executable, "-m", "pip", "download", "--no-deps", "--only-binary=:all:",
-                            "--disable-pip-version-check", "-d", str(dl), ref, timeout=300)
+            await self._run(
+                sys.executable,
+                "-m",
+                "pip",
+                "download",
+                "--no-deps",
+                "--only-binary=:all:",
+                "--disable-pip-version-check",
+                "-d",
+                str(dl),
+                ref,
+                timeout=300,
+            )
             wheels = list(dl.glob("*.whl"))
             if not wheels:
                 raise PluginError(f"no wheel downloaded for {ref!r} (source distributions are refused)")
@@ -278,7 +307,7 @@ class PluginManager:
                     target = (extracted / member).resolve()
                     if extracted.resolve() not in target.parents and target != extracted.resolve():
                         raise PluginError(f"unsafe path in wheel: {member}")
-                zf.extractall(extracted)  # noqa: S202 - paths validated above
+                zf.extractall(extracted)
             candidates = [p.parent for p in extracted.glob(f"*/{MANIFEST_NAME}")]
             if len(candidates) != 1:
                 raise PluginManifestError(f"wheel must contain exactly one package with {MANIFEST_NAME}")
@@ -294,15 +323,18 @@ class PluginManager:
         m = self.manifest(name)
         self._check_compat(m)
         if m.python_requires and install_requirements and not self.is_builtin(name):
-            await self._run(sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
-                            *m.python_requires, timeout=600)
+            await self._run(
+                sys.executable, "-m", "pip", "install", "--disable-pip-version-check", *m.python_requires, timeout=600
+            )
         self.state["approvals"][name] = {
-            "version": m.version, "permissions": list(m.permissions), "approved_at": time.time(),
-            "approved_by": by, "digest": directory_digest(self.plugin_path(name)),
+            "version": m.version,
+            "permissions": list(m.permissions),
+            "approved_at": time.time(),
+            "approved_by": by,
+            "digest": directory_digest(self.plugin_path(name)),
         }
         self._save()
-        self.bot.audit.record("plugin_approved", actor=by, target=name, version=m.version,
-                              permissions=m.permissions)
+        self.bot.audit.record("plugin_approved", actor=by, target=name, version=m.version, permissions=m.permissions)
 
     async def revoke(self, name: str, *, by: str = "user") -> None:
         await self.disable(name, by=by, force=True)
@@ -334,8 +366,11 @@ class PluginManager:
         source = {"local": inst["ref"], "git": f"git+{inst['ref']}", "pypi": f"pypi:{inst['ref']}"}[inst["source"]]
         manifest = await self.install(source, by=by)
         if old and sorted(old["permissions"]) == sorted(manifest.permissions):
-            self.log.info("plugin %s updated to %s; permissions unchanged but re-approval is required for new code",
-                          name, manifest.version)
+            self.log.info(
+                "plugin %s updated to %s; permissions unchanged but re-approval is required for new code",
+                name,
+                manifest.version,
+            )
         if was_loaded and self.is_approved(name):
             await self.load(name)
         return manifest
@@ -513,14 +548,26 @@ class PluginManager:
             elif key.endswith("_dirs") and isinstance(value, list):
                 media_dirs.extend(bot.config.resolve(v) for v in value if isinstance(v, str))
         manifest = self.manifest(name)
-        deps = {dep: functools.partial(self.loaded.__getitem__, dep) for dep in manifest.dependencies}
+        deps: dict[str, Callable[[], Any]] = {
+            dep: functools.partial(self.loaded.__getitem__, dep) for dep in manifest.dependencies
+        }
         return PluginContext(
-            name=name, granted=granted, instagram=PermissionedInstagram(bot.instagram, granted, name),
-            logger=get_logger(f"plugin.{name}"), data_dir=bot.data_dir / "plugins" / name,
-            storage=KeyValueStore(bot.db, f"plugin:{name}"), records=RecordStore(bot.db, f"plugin:{name}:"),
-            review=bot.review, notifications=bot.notifications, emit=bot.emit, scheduler=bot.scheduler,
-            media_dirs=media_dirs, dependencies=deps, run_task=bot.tasks.run,
-            app_config=bot.config.model_dump(mode="json", exclude={"base_dir"}), base_dir=bot.config.base_dir,
+            name=name,
+            granted=granted,
+            instagram=PermissionedInstagram(bot.instagram, granted, name),
+            logger=get_logger(f"plugin.{name}"),
+            data_dir=bot.data_dir / "plugins" / name,
+            storage=KeyValueStore(bot.db, f"plugin:{name}"),
+            records=RecordStore(bot.db, f"plugin:{name}:"),
+            review=bot.review,
+            notifications=bot.notifications,
+            emit=bot.emit,
+            scheduler=bot.scheduler,
+            media_dirs=media_dirs,
+            dependencies=deps,
+            run_task=bot.tasks.run,
+            app_config=bot.config.model_dump(mode="json", exclude={"base_dir"}),
+            base_dir=bot.config.base_dir,
         )
 
     async def load(self, name: str) -> Plugin:
@@ -561,24 +608,33 @@ class PluginManager:
             method = getattr(plugin, attr)
             if kind == "listen":
                 self._need(granted, Permission.EVENTS, name, attr)
-                bot.events.on(opts["event"], self._isolated(plugin, method, attr), priority=opts["priority"],
-                              owner=name)
+                bot.events.on(
+                    opts["event"], self._isolated(plugin, method, attr), priority=opts["priority"], owner=name
+                )
             elif kind == "command":
                 self._need(granted, Permission.COMMANDS, name, attr)
-                bot.commands.add(Command(
-                    name=opts["name"], callback=self._counted(plugin, method, attr), aliases=tuple(opts["aliases"]),
-                    description=opts["description"], filters=[as_filter(f) for f in opts["filters"]],
-                    cooldown=opts["cooldown"], owner=name,
-                ))
+                bot.commands.add(
+                    Command(
+                        name=opts["name"],
+                        callback=self._counted(plugin, method, attr),
+                        aliases=tuple(opts["aliases"]),
+                        description=opts["description"],
+                        filters=[as_filter(f) for f in opts["filters"]],
+                        cooldown=opts["cooldown"],
+                        owner=name,
+                    )
+                )
             elif kind == "task":
                 self._need(granted, Permission.TASKS, name, attr)
-                bot.tasks.register(self._counted(plugin, method, attr), opts["name"] or f"{name}.{attr}", owner=name,
-                                   replace=True)
+                bot.tasks.register(
+                    self._counted(plugin, method, attr), opts["name"] or f"{name}.{attr}", owner=name, replace=True
+                )
             elif kind == "background":
                 self._need(granted, Permission.TASKS, name, attr)
                 bname = f"{name}.{attr}"
-                bt = BackgroundTask(bname, self._counted(plugin, method, attr), opts["interval"],
-                                    opts["run_immediately"], owner=name)
+                bt = BackgroundTask(
+                    bname, self._counted(plugin, method, attr), opts["interval"], opts["run_immediately"], owner=name
+                )
                 bot.background_tasks[bname] = bt
                 if bot.started and bot._stop_event is not None:
                     bt.start(bot._stop_event)
@@ -697,11 +753,24 @@ class PluginManager:
         perms = permissions or ["account.read", "commands", "storage"]
         import json
 
-        (dest / MANIFEST_NAME).write_text(json.dumps({
-            "name": name, "version": "0.1.0", "description": f"The {name} plugin", "author": "",
-            "entry": "plugin:Main", "instax": ">=0.1", "dependencies": {}, "python_requires": [],
-            "permissions": perms,
-        }, indent=2) + "\n", encoding="utf-8")
+        (dest / MANIFEST_NAME).write_text(
+            json.dumps(
+                {
+                    "name": name,
+                    "version": "0.1.0",
+                    "description": f"The {name} plugin",
+                    "author": "",
+                    "entry": "plugin:Main",
+                    "instax": ">=0.1",
+                    "dependencies": {},
+                    "python_requires": [],
+                    "permissions": perms,
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
         (dest / "__init__.py").write_text("", encoding="utf-8")
         class_name = "Main"
         (dest / "plugin.py").write_text(

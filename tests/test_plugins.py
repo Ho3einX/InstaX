@@ -21,7 +21,7 @@ from instax.plugins import Permission, PermissionedInstagram
 from instax.plugins.manager import PluginManager
 from tests.helpers import make_bot
 
-PLUGIN_CODE = '''
+PLUGIN_CODE = """
 from pydantic import BaseModel
 from instax.plugins import Plugin, command, listen, task
 
@@ -58,18 +58,25 @@ class Main(Plugin):
     async def {name}_task(self):
         await self.storage.set("ran", True)
         return "done"
-'''
+"""
 
 
 def write_plugin(root, name="greeter", version="1.0.0", permissions=None, deps=None):
     d = root / name
     d.mkdir(parents=True, exist_ok=True)
-    (d / "plugin.json").write_text(json.dumps({
-        "name": name, "version": version, "entry": "plugin:Main",
-        "permissions": permissions if permissions is not None else ["account.read", "commands", "events", "tasks",
-                                                                   "storage"],
-        "dependencies": deps or {},
-    }))
+    (d / "plugin.json").write_text(
+        json.dumps(
+            {
+                "name": name,
+                "version": version,
+                "entry": "plugin:Main",
+                "permissions": permissions
+                if permissions is not None
+                else ["account.read", "commands", "events", "tasks", "storage"],
+                "dependencies": deps or {},
+            }
+        )
+    )
     (d / "__init__.py").write_text("")
     (d / "plugin.py").write_text(PLUGIN_CODE.format(name=name, version=version))
     return d
@@ -130,7 +137,7 @@ async def test_configure_reload_disable_remove(tmp_path):
     assert "greeter" not in bot.commands
     await bot.plugins.remove("greeter")
     assert not (tmp_path / "plugins/greeter").exists()
-    assert "greeter" not in [p.name for p in bot.plugins.list()]
+    assert "greeter" not in [p.name for p in bot.plugins.list_plugins()]
     await bot.stop()
 
 
@@ -164,8 +171,11 @@ async def test_update_with_new_permissions_needs_reapproval(tmp_path):
     fake, bot = make_bot(tmp_path)
     src = write_plugin(tmp_path / "src")
     await bot.plugins.install(str(src), approve=True)
-    write_plugin(tmp_path / "src", version="1.1.0",
-                 permissions=["account.read", "commands", "events", "tasks", "storage", "media.publish"])
+    write_plugin(
+        tmp_path / "src",
+        version="1.1.0",
+        permissions=["account.read", "commands", "events", "tasks", "storage", "media.publish"],
+    )
     m = await bot.plugins.update("greeter")
     assert m.version == "1.1.0" and not bot.plugins.is_approved("greeter")
 
@@ -200,8 +210,13 @@ async def test_load_failure_is_isolated(tmp_path):
 async def test_git_install(tmp_path):
     fake, bot = make_bot(tmp_path)
     repo = write_plugin(tmp_path / "repo", "gitplug")
-    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-           "GIT_COMMITTER_EMAIL": "t@t", "PATH": __import__("os").environ["PATH"]}
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+        "PATH": __import__("os").environ["PATH"],
+    }
     for cmd in (["git", "init", "-q"], ["git", "add", "."], ["git", "commit", "-qm", "init"]):
         subprocess.run(cmd, cwd=repo, check=True, env=env)
     m = await bot.plugins.install(f"git+file://{repo}")
@@ -277,10 +292,12 @@ async def test_notifications(monkeypatch):
     transport = httpx.MockTransport(handler)
     monkeypatch.setenv("TG", "123:abc")
     monkeypatch.setenv("HOOK", "https://hooks.example/x")
-    hub = NotificationHub([
-        TelegramNotifier("42", token_env="TG", transport=transport),
-        WebhookNotifier(url_env="HOOK", transport=transport),
-    ])
+    hub = NotificationHub(
+        [
+            TelegramNotifier("42", token_env="TG", transport=transport),
+            WebhookNotifier(url_env="HOOK", transport=transport),
+        ]
+    )
     result = await hub.send("Published", "post ok")
     assert result["telegram"] == "ok" and result["webhook"].startswith("error")
     assert seen[0][0].endswith("/bot123:abc/sendMessage") and seen[0][1]["chat_id"] == "42"

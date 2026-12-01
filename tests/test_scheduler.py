@@ -68,8 +68,14 @@ def test_triggers_basic():
 
 
 def test_trigger_roundtrip_and_dst():
-    for t in (DailyTrigger("07:30", "Europe/Berlin"), CronTrigger("0 12 1 * *", "America/New_York"),
-              WeeklyTrigger(["sun"], "10:00"), MonthlyTrigger(15, "08:00"), IntervalTrigger(30), OnceTrigger(T0)):
+    for t in (
+        DailyTrigger("07:30", "Europe/Berlin"),
+        CronTrigger("0 12 1 * *", "America/New_York"),
+        WeeklyTrigger(["sun"], "10:00"),
+        MonthlyTrigger(15, "08:00"),
+        IntervalTrigger(30),
+        OnceTrigger(T0),
+    ):
         assert Trigger.from_dict(t.to_dict()).to_dict() == t.to_dict()
     # 07:30 Berlin is 06:30 UTC in winter and 05:30 UTC in summer
     d = DailyTrigger("07:30", "Europe/Berlin")
@@ -297,8 +303,10 @@ async def test_bot_scheduler_dx(tmp_path):
     await bot.stop()
 
 
-@pytest.mark.skipif(not __import__("os").environ.get("INSTAX_TEST_POSTGRES_DSN"),
-                    reason="set INSTAX_TEST_POSTGRES_DSN to test the PostgreSQL job store")
+@pytest.mark.skipif(
+    not __import__("os").environ.get("INSTAX_TEST_POSTGRES_DSN"),
+    reason="set INSTAX_TEST_POSTGRES_DSN to test the PostgreSQL job store",
+)
 async def test_postgres_store_roundtrip():
     import os
 

@@ -21,7 +21,11 @@ from instax.utils.retry import RetryPolicy
 
 JOB_ACTIVE, JOB_PAUSED, JOB_COMPLETED, JOB_FAILED = "active", "paused", "completed", "failed"
 RUN_RUNNING, RUN_SUCCESS, RUN_FAILED, RUN_MISSED, RUN_INTERRUPTED = (
-    "running", "success", "failed", "missed", "interrupted",
+    "running",
+    "success",
+    "failed",
+    "missed",
+    "interrupted",
 )
 
 
@@ -95,8 +99,18 @@ class JobRun:
 
 
 _JOB_COLUMNS = [f for f in Job.__dataclass_fields__ if f != "JSON_FIELDS"]
-_RUN_COLUMNS = ["job_id", "run_key", "scheduled_for", "started_at", "attempt", "status", "finished_at", "duration",
-                "error", "result"]
+_RUN_COLUMNS = [
+    "job_id",
+    "run_key",
+    "scheduled_for",
+    "started_at",
+    "attempt",
+    "status",
+    "finished_at",
+    "duration",
+    "error",
+    "result",
+]
 
 
 @runtime_checkable
@@ -194,7 +208,8 @@ class SQLiteJobStore:
     async def list_jobs(self, status: str | None = None) -> list[Job]:
         if status:
             rows = await self.db.fetchall(
-                "SELECT * FROM scheduler_jobs WHERE status=? ORDER BY priority DESC, next_run", (status,))
+                "SELECT * FROM scheduler_jobs WHERE status=? ORDER BY priority DESC, next_run", (status,)
+            )
         else:
             rows = await self.db.fetchall("SELECT * FROM scheduler_jobs ORDER BY priority DESC, next_run")
         return [Job.from_row(r) for r in rows]
@@ -239,15 +254,22 @@ class SQLiteJobStore:
             if f in fields:
                 fields[f] = json.dumps(fields[f], default=str)
         sets = ", ".join(f"{k}=?" for k in fields)
-        await self.db.execute(f"UPDATE scheduler_jobs SET {sets} WHERE id=? AND lock_owner=?",
-                              [*fields.values(), job_id, owner])
+        await self.db.execute(
+            f"UPDATE scheduler_jobs SET {sets} WHERE id=? AND lock_owner=?", [*fields.values(), job_id, owner]
+        )
 
     async def add_run(self, run: JobRun) -> bool:
         data = run.to_dict()
         try:
-            run.id = await self.db.run(lambda c: c.execute(
-                f"INSERT INTO scheduler_runs ({', '.join(_RUN_COLUMNS)}) VALUES ({', '.join('?' for _ in _RUN_COLUMNS)})",
-                [data[c] for c in _RUN_COLUMNS]).lastrowid)
+            run.id = await self.db.run(
+                lambda c: (
+                    c.execute(
+                        f"INSERT INTO scheduler_runs ({', '.join(_RUN_COLUMNS)}) "
+                        f"VALUES ({', '.join('?' for _ in _RUN_COLUMNS)})",
+                        [data[c] for c in _RUN_COLUMNS],
+                    ).lastrowid
+                )
+            )
         except sqlite3.IntegrityError:
             return False
         return True
@@ -259,21 +281,25 @@ class SQLiteJobStore:
     async def list_runs(self, job_id: str | None = None, limit: int = 50) -> list[JobRun]:
         if job_id:
             rows = await self.db.fetchall(
-                "SELECT * FROM scheduler_runs WHERE job_id=? ORDER BY id DESC LIMIT ?", (job_id, limit))
+                "SELECT * FROM scheduler_runs WHERE job_id=? ORDER BY id DESC LIMIT ?", (job_id, limit)
+            )
         else:
             rows = await self.db.fetchall("SELECT * FROM scheduler_runs ORDER BY id DESC LIMIT ?", (limit,))
         return [JobRun(**r) for r in rows]
 
     async def recover(self, node: str, alive: Any, now: float) -> list[str]:
         """Release locks left by dead processes on this node and mark their runs interrupted."""
-        rows = await self.db.fetchall("SELECT id, lock_owner, lock_until FROM scheduler_jobs WHERE lock_owner IS NOT NULL")
+        rows = await self.db.fetchall(
+            "SELECT id, lock_owner, lock_until FROM scheduler_jobs WHERE lock_owner IS NOT NULL"
+        )
         recovered: list[str] = []
         for r in rows:
             owner = r["lock_owner"] or ""
             dead = (r["lock_until"] or 0) < now or (owner.startswith(f"{node}:") and not alive(owner))
             if dead:
-                await self.db.execute("UPDATE scheduler_jobs SET lock_owner=NULL, lock_until=NULL WHERE id=?",
-                                      (r["id"],))
+                await self.db.execute(
+                    "UPDATE scheduler_jobs SET lock_owner=NULL, lock_until=NULL WHERE id=?", (r["id"],)
+                )
                 await self.db.execute(
                     "UPDATE scheduler_runs SET status=?, finished_at=?, error=? WHERE job_id=? AND status=?",
                     (RUN_INTERRUPTED, now, "process stopped during run", r["id"], RUN_RUNNING),
@@ -297,8 +323,9 @@ class PostgresJobStore:
         except ImportError as exc:
             raise StorageError("PostgreSQL support needs: pip install 'instax[postgres]'") from exc
         self.pool = await asyncpg.create_pool(self.dsn, min_size=self.min_size, max_size=self.max_size)
-        schema = (_SQLITE_SCHEMA.replace("REAL", "DOUBLE PRECISION")
-                  .replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY"))
+        schema = _SQLITE_SCHEMA.replace("REAL", "DOUBLE PRECISION").replace(
+            "INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY"
+        )
         async with self.pool.acquire() as conn:
             await conn.execute(schema)
 
@@ -334,8 +361,10 @@ class PostgresJobStore:
         cols = ", ".join(_JOB_COLUMNS)
         marks = ", ".join("?" for _ in _JOB_COLUMNS)
         updates = ", ".join(f"{c}=EXCLUDED.{c}" for c in _JOB_COLUMNS if c not in ("id", "created_at"))
-        await self._execute(f"INSERT INTO scheduler_jobs ({cols}) VALUES ({marks}) ON CONFLICT(id) DO UPDATE SET "
-                            f"{updates}", *[row[c] for c in _JOB_COLUMNS])
+        await self._execute(
+            f"INSERT INTO scheduler_jobs ({cols}) VALUES ({marks}) ON CONFLICT(id) DO UPDATE SET {updates}",
+            *[row[c] for c in _JOB_COLUMNS],
+        )
 
     async def get_job(self, job_id: str) -> Job:
         rows = await self._fetch("SELECT * FROM scheduler_jobs WHERE id=?", job_id)
@@ -345,8 +374,9 @@ class PostgresJobStore:
 
     async def list_jobs(self, status: str | None = None) -> list[Job]:
         if status:
-            rows = await self._fetch("SELECT * FROM scheduler_jobs WHERE status=? ORDER BY priority DESC, next_run",
-                                     status)
+            rows = await self._fetch(
+                "SELECT * FROM scheduler_jobs WHERE status=? ORDER BY priority DESC, next_run", status
+            )
         else:
             rows = await self._fetch("SELECT * FROM scheduler_jobs ORDER BY priority DESC, next_run")
         return [Job.from_row(r) for r in rows]
@@ -370,24 +400,40 @@ class PostgresJobStore:
         rows = await self._fetch(
             "SELECT * FROM scheduler_jobs WHERE status=? AND next_run IS NOT NULL AND next_run<=? "
             "AND (lock_owner IS NULL OR lock_until<?) ORDER BY priority DESC, next_run ASC LIMIT ?",
-            JOB_ACTIVE, now, now, limit)
+            JOB_ACTIVE,
+            now,
+            now,
+            limit,
+        )
         return [Job.from_row(r) for r in rows]
 
     async def claim(self, job_id: str, owner: str, now: float, until: float) -> bool:
-        return await self._execute(
-            "UPDATE scheduler_jobs SET lock_owner=?, lock_until=? WHERE id=? AND status=? "
-            "AND (lock_owner IS NULL OR lock_until<?)", owner, until, job_id, JOB_ACTIVE, now) == 1
+        return (
+            await self._execute(
+                "UPDATE scheduler_jobs SET lock_owner=?, lock_until=? WHERE id=? AND status=? "
+                "AND (lock_owner IS NULL OR lock_until<?)",
+                owner,
+                until,
+                job_id,
+                JOB_ACTIVE,
+                now,
+            )
+            == 1
+        )
 
     async def release(self, job_id: str, owner: str, **fields: Any) -> None:
         fields.update(lock_owner=None, lock_until=None, updated_at=time.time())
         sets = ", ".join(f"{k}=?" for k in fields)
-        await self._execute(f"UPDATE scheduler_jobs SET {sets} WHERE id=? AND lock_owner=?",
-                            *fields.values(), job_id, owner)
+        await self._execute(
+            f"UPDATE scheduler_jobs SET {sets} WHERE id=? AND lock_owner=?", *fields.values(), job_id, owner
+        )
 
     async def add_run(self, run: JobRun) -> bool:
         data = run.to_dict()
-        sql = (f"INSERT INTO scheduler_runs ({', '.join(_RUN_COLUMNS)}) VALUES "
-               f"({', '.join('?' for _ in _RUN_COLUMNS)}) ON CONFLICT (run_key) DO NOTHING RETURNING id")
+        sql = (
+            f"INSERT INTO scheduler_runs ({', '.join(_RUN_COLUMNS)}) VALUES "
+            f"({', '.join('?' for _ in _RUN_COLUMNS)}) ON CONFLICT (run_key) DO NOTHING RETURNING id"
+        )
         rows = await self._fetch(sql, *[data[c] for c in _RUN_COLUMNS])
         if not rows:
             return False
@@ -400,8 +446,9 @@ class PostgresJobStore:
 
     async def list_runs(self, job_id: str | None = None, limit: int = 50) -> list[JobRun]:
         if job_id:
-            rows = await self._fetch("SELECT * FROM scheduler_runs WHERE job_id=? ORDER BY id DESC LIMIT ?",
-                                     job_id, limit)
+            rows = await self._fetch(
+                "SELECT * FROM scheduler_runs WHERE job_id=? ORDER BY id DESC LIMIT ?", job_id, limit
+            )
         else:
             rows = await self._fetch("SELECT * FROM scheduler_runs ORDER BY id DESC LIMIT ?", limit)
         return [JobRun(**r) for r in rows]
@@ -415,6 +462,11 @@ class PostgresJobStore:
                 await self._execute("UPDATE scheduler_jobs SET lock_owner=NULL, lock_until=NULL WHERE id=?", r["id"])
                 await self._execute(
                     "UPDATE scheduler_runs SET status=?, finished_at=?, error=? WHERE job_id=? AND status=?",
-                    RUN_INTERRUPTED, now, "process stopped during run", r["id"], RUN_RUNNING)
+                    RUN_INTERRUPTED,
+                    now,
+                    "process stopped during run",
+                    r["id"],
+                    RUN_RUNNING,
+                )
                 recovered.append(r["id"])
         return recovered

@@ -38,7 +38,7 @@ def _jsonable(data: Any) -> Any:
 
 class _Base:
     def to_dict(self) -> dict[str, Any]:
-        return _jsonable(asdict(self))  # type: ignore[call-overload,no-any-return]
+        return _jsonable(asdict(self))  # type: ignore[call-overload]
 
 
 @dataclass

@@ -89,41 +89,83 @@ class FakeInstagrapi:
         return user
 
     def _me(self) -> UserShort:
-        return UserShort(pk=self._own_id, username=self.username, full_name=self.profile["full_name"],
-                         profile_pic_url=_PIC)
+        return UserShort(
+            pk=self._own_id, username=self.username, full_name=self.profile["full_name"], profile_pic_url=_PIC
+        )
 
-    def add_media(self, caption: str = "", media_type: int = 1, like_count: int = 0, comment_count: int = 0,
-                  product_type: str = "", taken_at: datetime | None = None) -> Media:
+    def add_media(
+        self,
+        caption: str = "",
+        media_type: int = 1,
+        like_count: int = 0,
+        comment_count: int = 0,
+        product_type: str = "",
+        taken_at: datetime | None = None,
+    ) -> Media:
         pk = self.next_id()
         media = Media(
-            pk=pk, id=f"{pk}_{self._own_id}", code=f"C{pk}", taken_at=taken_at or _now(), media_type=media_type,
-            product_type=product_type, user=self._me(), like_count=like_count, comment_count=comment_count,
-            caption_text=caption, usertags=[], sponsor_tags=[],
+            pk=pk,
+            id=f"{pk}_{self._own_id}",
+            code=f"C{pk}",
+            taken_at=taken_at or _now(),
+            media_type=media_type,
+            product_type=product_type,
+            user=self._me(),
+            like_count=like_count,
+            comment_count=comment_count,
+            caption_text=caption,
+            usertags=[],
+            sponsor_tags=[],
         )
         self.medias.insert(0, media)
         return media
 
     def add_comment(self, media_id: str, username: str, text: str) -> Comment:
         user = next((u for u in self.users.values() if u.username == username), None) or self.add_user(username)
-        comment = Comment(pk=self.next_id(), text=text, user=user, created_at_utc=_now(),
-                          content_type="comment", status="Active")
+        comment = Comment(
+            pk=self.next_id(), text=text, user=user, created_at_utc=_now(), content_type="comment", status="Active"
+        )
         self.comments.setdefault(str(media_id), []).append(comment)
         return comment
 
     def add_incoming_dm(self, username: str, text: str, thread_id: str | None = None) -> DirectMessage:
         user = next((u for u in self.users.values() if u.username == username), None) or self.add_user(username)
-        tid = thread_id or next(
-            (t.id for t in self.threads.values() if any(u.pk == user.pk for u in t.users)), None
-        ) or self.next_id()
-        msg = DirectMessage(id=self.next_id(), user_id=user.pk, thread_id=int(tid), timestamp=_now(),
-                            item_type="text", text=text, is_sent_by_viewer=False)
+        tid = (
+            thread_id
+            or next((t.id for t in self.threads.values() if any(u.pk == user.pk for u in t.users)), None)
+            or self.next_id()
+        )
+        msg = DirectMessage(
+            id=self.next_id(),
+            user_id=user.pk,
+            thread_id=int(tid),
+            timestamp=_now(),
+            item_type="text",
+            text=text,
+            is_sent_by_viewer=False,
+        )
         thread = self.threads.get(tid)
         if thread is None:
             thread = DirectThread(
-                pk=tid, id=tid, messages=[], users=[user], admin_user_ids=[], last_activity_at=_now(),
-                muted=False, named=False, canonical=True, pending=False, archived=False, thread_type="private",
-                thread_title=username, folder=0, vc_muted=False, is_group=False, mentions_muted=False,
-                approval_required_for_new_members=False, input_mode=0,
+                pk=tid,
+                id=tid,
+                messages=[],
+                users=[user],
+                admin_user_ids=[],
+                last_activity_at=_now(),
+                muted=False,
+                named=False,
+                canonical=True,
+                pending=False,
+                archived=False,
+                thread_type="private",
+                thread_title=username,
+                folder=0,
+                vc_muted=False,
+                is_group=False,
+                mentions_muted=False,
+                approval_required_for_new_members=False,
+                input_mode=0,
             )
             self.threads[tid] = thread
         thread.messages.insert(0, msg)
@@ -131,12 +173,16 @@ class FakeInstagrapi:
         return msg
 
     # ------------------------------------------------------------------ auth / settings
-    def login(self, username: str | None = None, password: str | None = None, relogin: bool = False,
-              verification_code: str = "") -> bool:
+    def login(
+        self,
+        username: str | None = None,
+        password: str | None = None,
+        relogin: bool = False,
+        verification_code: str = "",
+    ) -> bool:
         self._record("login", username, relogin=relogin, verification_code=bool(verification_code))
         self.user_id = int(self._own_id)
-        self.settings = {"authorization_data": {"ds_user_id": self._own_id}, "cookies": {"x": "y"},
-                         "last_login": 1.0}
+        self.settings = {"authorization_data": {"ds_user_id": self._own_id}, "cookies": {"x": "y"}, "last_login": 1.0}
         return True
 
     def logout(self) -> bool:
@@ -164,21 +210,44 @@ class FakeInstagrapi:
             from instagrapi.exceptions import LoginRequired
 
             raise LoginRequired("login_required")
-        return Account(pk=self._own_id, username=self.username, profile_pic_url=_PIC, is_verified=False,
-                       is_business=False, **{k: v for k, v in self.profile.items()})
+        return Account(
+            pk=self._own_id,
+            username=self.username,
+            profile_pic_url=_PIC,
+            is_verified=False,
+            is_business=False,
+            **{k: v for k, v in self.profile.items()},
+        )
 
     def user_info(self, user_id: str, use_cache: bool = True) -> User:
         self._record("user_info", user_id)
         if str(user_id) == self._own_id:
-            return User(pk=self._own_id, username=self.username, full_name=self.profile["full_name"],
-                        is_private=self.profile["is_private"], profile_pic_url=_PIC, is_verified=False,
-                        media_count=len(self.medias), follower_count=len(self.follower_ids),
-                        following_count=len(self.following_ids), is_business=False,
-                        biography=self.profile["biography"])
+            return User(
+                pk=self._own_id,
+                username=self.username,
+                full_name=self.profile["full_name"],
+                is_private=self.profile["is_private"],
+                profile_pic_url=_PIC,
+                is_verified=False,
+                media_count=len(self.medias),
+                follower_count=len(self.follower_ids),
+                following_count=len(self.following_ids),
+                is_business=False,
+                biography=self.profile["biography"],
+            )
         u = self.users[str(user_id)]
-        return User(pk=u.pk, username=u.username or "", full_name=u.full_name or "", is_private=False,
-                    profile_pic_url=_PIC, is_verified=False, media_count=0, follower_count=0,
-                    following_count=0, is_business=False)
+        return User(
+            pk=u.pk,
+            username=u.username or "",
+            full_name=u.full_name or "",
+            is_private=False,
+            profile_pic_url=_PIC,
+            is_verified=False,
+            media_count=0,
+            follower_count=0,
+            following_count=0,
+            is_business=False,
+        )
 
     def user_info_by_username(self, username: str, use_cache: bool = True) -> User:
         self._record("user_info_by_username", username)
@@ -259,35 +328,59 @@ class FakeInstagrapi:
         return [Location(pk=1, name=name, lat=0.0, lng=0.0)]
 
     # ------------------------------------------------------------------ uploads
-    def _upload(self, method: str, caption: str, media_type: int, product_type: str = "",
-                location: Location | None = None) -> Media:
+    def _upload(
+        self, method: str, caption: str, media_type: int, product_type: str = "", location: Location | None = None
+    ) -> Media:
         media = self.add_media(caption=caption, media_type=media_type, product_type=product_type)
         if location is not None:
             media.location = location
         return media
 
-    def photo_upload(self, path: Path, caption: str, upload_id: str = "", usertags: Any = (),
-                     location: Location | None = None, **kwargs: Any) -> Media:
+    def photo_upload(
+        self,
+        path: Path,
+        caption: str,
+        upload_id: str = "",
+        usertags: Any = (),
+        location: Location | None = None,
+        **kwargs: Any,
+    ) -> Media:
         self._record("photo_upload", path, caption, location=location)
         return self._upload("photo_upload", caption, 1, location=location)
 
-    def video_upload(self, path: Path, caption: str, thumbnail: Path | None = None, usertags: Any = (),
-                     location: Location | None = None, **kwargs: Any) -> Media:
+    def video_upload(
+        self,
+        path: Path,
+        caption: str,
+        thumbnail: Path | None = None,
+        usertags: Any = (),
+        location: Location | None = None,
+        **kwargs: Any,
+    ) -> Media:
         self._record("video_upload", path, caption, thumbnail=thumbnail, location=location)
         return self._upload("video_upload", caption, 2, location=location)
 
-    def clip_upload(self, path: Path, caption: str, thumbnail: Path | None = None, usertags: Any = (),
-                    location: Location | None = None, **kwargs: Any) -> Media:
+    def clip_upload(
+        self,
+        path: Path,
+        caption: str,
+        thumbnail: Path | None = None,
+        usertags: Any = (),
+        location: Location | None = None,
+        **kwargs: Any,
+    ) -> Media:
         self._record("clip_upload", path, caption, thumbnail=thumbnail, location=location)
         return self._upload("clip_upload", caption, 2, "clips", location=location)
 
-    def album_upload(self, paths: list[Path], caption: str, usertags: Any = (), location: Location | None = None,
-                     **kwargs: Any) -> Media:
+    def album_upload(
+        self, paths: list[Path], caption: str, usertags: Any = (), location: Location | None = None, **kwargs: Any
+    ) -> Media:
         self._record("album_upload", paths, caption, location=location)
         return self._upload("album_upload", caption, 8, location=location)
 
-    def media_edit(self, media_id: str, caption: str, title: str = "", usertags: Any = (),
-                   location: Any = None) -> dict[str, Any]:
+    def media_edit(
+        self, media_id: str, caption: str, title: str = "", usertags: Any = (), location: Any = None
+    ) -> dict[str, Any]:
         self._record("media_edit", media_id, caption)
         for m in self.medias:
             if m.id == media_id or str(m.pk) == str(media_id):
@@ -309,15 +402,26 @@ class FakeInstagrapi:
 
     def media_comment(self, media_id: str, text: str, replied_to_comment_id: int | None = None) -> Comment:
         self._record("media_comment", media_id, text, replied_to_comment_id=replied_to_comment_id)
-        comment = Comment(pk=self.next_id(), text=text, user=self._me(), created_at_utc=_now(),
-                          content_type="comment", status="Active",
-                          replied_to_comment_id=str(replied_to_comment_id) if replied_to_comment_id else None)
+        comment = Comment(
+            pk=self.next_id(),
+            text=text,
+            user=self._me(),
+            created_at_utc=_now(),
+            content_type="comment",
+            status="Active",
+            replied_to_comment_id=str(replied_to_comment_id) if replied_to_comment_id else None,
+        )
         self.comments.setdefault(str(media_id), []).append(comment)
         return comment
 
     # ------------------------------------------------------------------ direct
-    def direct_threads(self, amount: int = 20, selected_filter: str | None = None, box: str | None = None,
-                       thread_message_limit: int | None = None) -> list[DirectThread]:
+    def direct_threads(
+        self,
+        amount: int = 20,
+        selected_filter: str | None = None,
+        box: str | None = None,
+        thread_message_limit: int | None = None,
+    ) -> list[DirectThread]:
         self._record("direct_threads", amount, selected_filter=selected_filter)
         threads = sorted(self.threads.values(), key=lambda t: t.last_activity_at, reverse=True)
         return [t.model_copy(deep=True) for t in threads[:amount]]
@@ -327,14 +431,26 @@ class FakeInstagrapi:
         return list(self.threads[str(thread_id)].messages[:amount])
 
     def _append_own(self, thread_id: str, text: str) -> DirectMessage:
-        msg = DirectMessage(id=self.next_id(), user_id=self._own_id, thread_id=int(thread_id), timestamp=_now(),
-                            item_type="text", text=text, is_sent_by_viewer=True)
+        msg = DirectMessage(
+            id=self.next_id(),
+            user_id=self._own_id,
+            thread_id=int(thread_id),
+            timestamp=_now(),
+            item_type="text",
+            text=text,
+            is_sent_by_viewer=True,
+        )
         if thread_id in self.threads:
             self.threads[thread_id].messages.insert(0, msg)
         return msg
 
-    def direct_send(self, text: str, user_ids: list[int] = (), thread_ids: list[int] = (),  # type: ignore[assignment]
-                    **kwargs: Any) -> DirectMessage:
+    def direct_send(
+        self,
+        text: str,
+        user_ids: list[int] = (),
+        thread_ids: list[int] = (),  # type: ignore[assignment]
+        **kwargs: Any,
+    ) -> DirectMessage:
         self._record("direct_send", text, user_ids=list(user_ids), thread_ids=list(thread_ids))
         tid = str(thread_ids[0]) if thread_ids else self.next_id()
         return self._append_own(tid, text)

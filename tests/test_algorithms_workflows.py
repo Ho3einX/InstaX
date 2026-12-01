@@ -22,23 +22,36 @@ from tests.helpers import make_bot
 
 
 def media(pk, caption, likes, comments, days_ago=0, hour=12):
-    return MediaItem(pk=str(pk), id=str(pk), code=f"c{pk}", media_type=1, caption=caption, like_count=likes,
-                     comment_count=comments,
-                     taken_at=datetime(2026, 11, 30, hour, tzinfo=timezone.utc) - timedelta(days=days_ago))
+    return MediaItem(
+        pk=str(pk),
+        id=str(pk),
+        code=f"c{pk}",
+        media_type=1,
+        caption=caption,
+        like_count=likes,
+        comment_count=comments,
+        taken_at=datetime(2026, 11, 30, hour, tzinfo=timezone.utc) - timedelta(days=days_ago),
+    )
 
 
 def test_conditions():
     data = {"text": "How much is the price?", "user": {"name": "ali"}, "n": 5, "tags": ["a"]}
     assert evaluate({"field": "text", "op": "icontains", "value": "PRICE"}, data)
-    assert evaluate({"all": [{"field": "n", "op": "gt", "value": 3}, {"field": "user.name", "op": "eq",
-                                                                       "value": "ali"}]}, data)
-    assert evaluate({"any": [{"field": "n", "op": "lt", "value": 1}, {"field": "tags", "op": "contains",
-                                                                       "value": "a"}]}, data)
+    assert evaluate(
+        {"all": [{"field": "n", "op": "gt", "value": 3}, {"field": "user.name", "op": "eq", "value": "ali"}]}, data
+    )
+    assert evaluate(
+        {"any": [{"field": "n", "op": "lt", "value": 1}, {"field": "tags", "op": "contains", "value": "a"}]}, data
+    )
     assert evaluate({"not": {"field": "missing", "op": "exists"}}, data)
     assert not evaluate({"field": "n", "op": "gt", "value": "abc"}, data)
     assert evaluate({"field": "text", "op": "regex", "value": r"\?$"}, data)
-    for bad in ({"field": "x"}, {"field": "x", "op": "bogus", "value": 1}, {"all": "x"},
-                {"field": "x", "op": "regex", "value": "("}):
+    for bad in (
+        {"field": "x"},
+        {"field": "x", "op": "bogus", "value": 1},
+        {"all": "x"},
+        {"field": "x", "op": "regex", "value": "("},
+    ):
         with pytest.raises(WorkflowError):
             validate_condition(bad)
 
@@ -169,8 +182,9 @@ async def test_workflows():
     async def storage_set(k, v):
         stored[k] = v
 
-    eng = WorkflowEngine(WorkflowServices(notify=notify, emit=emit, request_dm_reply=request_dm_reply,
-                                          storage_set=storage_set))
+    eng = WorkflowEngine(
+        WorkflowServices(notify=notify, emit=emit, request_dm_reply=request_dm_reply, storage_set=storage_set)
+    )
 
     async def shout(data, suffix="!"):
         return data["text"].upper() + suffix

@@ -57,7 +57,7 @@ class Context:
 
     @property
     def instagram(self) -> Instagram:
-        return self.bot.instagram  # type: ignore[no-any-return]
+        return self.bot.instagram
 
     @property
     def thread_id(self) -> str | None:
@@ -226,7 +226,7 @@ class CommandRegistry:
         if prefix:
             if not text.startswith(prefix):
                 return None
-            text = text[len(prefix):]
+            text = text[len(prefix) :]
         if not text:
             return None
         name, _, rest = text.partition(" ")

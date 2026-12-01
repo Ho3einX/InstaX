@@ -33,13 +33,17 @@ class WorkflowPlugin(Plugin):
     Config = WorkflowConfig
 
     async def on_load(self) -> None:
-        self.engine = WorkflowEngine(WorkflowServices(
-            notify=self.notify, emit=self.emit, run_task=self.run_task,
-            request_dm_reply=self.instagram.request_dm_reply,
-            request_comment_reply=self.instagram.request_comment_reply,
-            storage_set=self.storage.set,
-            record=lambda run: self.records.add("runs", run),
-        ))
+        self.engine = WorkflowEngine(
+            WorkflowServices(
+                notify=self.notify,
+                emit=self.emit,
+                run_task=self.run_task,
+                request_dm_reply=self.instagram.request_dm_reply,
+                request_comment_reply=self.instagram.request_comment_reply,
+                storage_set=self.storage.set,
+                record=lambda run: self.records.add("runs", run),
+            )
+        )
         self.load_definitions()
 
     def load_definitions(self) -> int:
@@ -72,6 +76,9 @@ class WorkflowPlugin(Plugin):
         if action == "reload":
             await ctx.reply(f"Loaded {self.load_definitions()} workflow(s)")
             return
-        lines = [f"{wf.name} [{'on' if wf.enabled else 'off'}] on {wf.trigger.event}: "
-                 f"{', '.join(a.type for a in wf.actions)}" for wf in self.engine.workflows.values()]
+        lines = [
+            f"{wf.name} [{'on' if wf.enabled else 'off'}] on {wf.trigger.event}: "
+            f"{', '.join(a.type for a in wf.actions)}"
+            for wf in self.engine.workflows.values()
+        ]
         await ctx.reply("\n".join(lines) or "No workflows")

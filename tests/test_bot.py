@@ -233,10 +233,13 @@ async def test_multiple_independent_bots(tmp_path):
 def test_decorator_validation(tmp_path):
     _, bot = make_bot(tmp_path)
     with pytest.raises(BotError):
+
         @bot.event
         async def ready():
             pass
+
     with pytest.raises(TypeError):
+
         @bot.command("sync")
         def sync_cmd(ctx):
             pass

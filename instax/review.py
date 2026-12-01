@@ -119,14 +119,30 @@ class ReviewQueue:
             if existing:
                 return ReviewItem.from_row(existing)
         item = ReviewItem(
-            id=new_id("r_"), kind=kind, target=target, payload=payload, status=PENDING, source=source,
-            reason=reason, dedupe_key=dedupe_key, created_at=time.time(),
+            id=new_id("r_"),
+            kind=kind,
+            target=target,
+            payload=payload,
+            status=PENDING,
+            source=source,
+            reason=reason,
+            dedupe_key=dedupe_key,
+            created_at=time.time(),
         )
         await self.db.execute(
             "INSERT INTO review_items(id, kind, target, payload, status, source, reason, dedupe_key, created_at)"
             " VALUES (?,?,?,?,?,?,?,?,?)",
-            (item.id, kind, target, json.dumps(payload, default=str), PENDING, source, reason, dedupe_key,
-             item.created_at),
+            (
+                item.id,
+                kind,
+                target,
+                json.dumps(payload, default=str),
+                PENDING,
+                source,
+                reason,
+                dedupe_key,
+                item.created_at,
+            ),
         )
         self.audit.record("review_submitted", actor=source or "system", target=item.id, kind=kind)
         await self._emit("review.submitted", item)
@@ -139,9 +155,12 @@ class ReviewQueue:
             raise ReviewError(f"review item {item_id!r} not found")
         return ReviewItem.from_row(row)
 
-    async def list(self, status: str | None = PENDING, *, kind: str | None = None, limit: int = 100) -> list[ReviewItem]:
+    async def list(
+        self, status: str | None = PENDING, *, kind: str | None = None, limit: int = 100
+    ) -> list[ReviewItem]:
         await self._ready()
-        sql, params = "SELECT * FROM review_items WHERE 1=1", []
+        sql = "SELECT * FROM review_items WHERE 1=1"
+        params: list[Any] = []
         if status:
             sql += " AND status=?"
             params.append(status)
@@ -163,8 +182,9 @@ class ReviewQueue:
         if item.status != PENDING:
             raise ReviewError(f"item {item_id} is {item.status}; only pending items can be edited")
         item.payload.update(payload_changes)
-        await self.db.execute("UPDATE review_items SET payload=? WHERE id=?",
-                              (json.dumps(item.payload, default=str), item_id))
+        await self.db.execute(
+            "UPDATE review_items SET payload=? WHERE id=?", (json.dumps(item.payload, default=str), item_id)
+        )
         return item
 
     async def _decide(self, item_id: str, status: str, by: str) -> ReviewItem:

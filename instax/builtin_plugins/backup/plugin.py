@@ -63,8 +63,13 @@ class BackupPlugin(Plugin):
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for key, value in data.items():
                 zf.writestr(f"{key}.json", json.dumps(value, indent=2, default=str, ensure_ascii=False))
-            zf.writestr("MANIFEST.json", json.dumps({"format": 1, "files": sorted(data), "created_at": data["created_at"],
-                                                     "note": "No sessions or credentials are included."}, indent=2))
+            manifest = {
+                "format": 1,
+                "files": sorted(data),
+                "created_at": data["created_at"],
+                "note": "No sessions or credentials are included.",
+            }
+            zf.writestr("MANIFEST.json", json.dumps(manifest, indent=2))
         path.chmod(0o600)
         self._prune()
         await self.storage.set("last_backup", {"path": str(path), "created_at": data["created_at"]})

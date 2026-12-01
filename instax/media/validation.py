@@ -82,9 +82,7 @@ class ValidationReport:
 
     def raise_for_problems(self) -> None:
         if self.problems:
-            raise MediaValidationError(
-                f"{self.info.path}: " + "; ".join(self.problems), problems=list(self.problems)
-            )
+            raise MediaValidationError(f"{self.info.path}: " + "; ".join(self.problems), problems=list(self.problems))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -297,15 +295,27 @@ def _validate_video(
 
 def validate_video(path: str | os.PathLike[str], limits: MediaLimits = DEFAULT_LIMITS) -> ValidationReport:
     return _validate_video(
-        path, "video", limits.video_max_bytes, limits.video_min_duration, limits.video_max_duration,
-        limits.video_min_aspect, limits.video_max_aspect, limits,
+        path,
+        "video",
+        limits.video_max_bytes,
+        limits.video_min_duration,
+        limits.video_max_duration,
+        limits.video_min_aspect,
+        limits.video_max_aspect,
+        limits,
     )
 
 
 def validate_reel(path: str | os.PathLike[str], limits: MediaLimits = DEFAULT_LIMITS) -> ValidationReport:
     report = _validate_video(
-        path, "reel", limits.reel_max_bytes, limits.reel_min_duration, limits.reel_max_duration,
-        limits.reel_min_aspect, limits.reel_max_aspect, limits,
+        path,
+        "reel",
+        limits.reel_max_bytes,
+        limits.reel_min_duration,
+        limits.reel_max_duration,
+        limits.reel_min_aspect,
+        limits.reel_max_aspect,
+        limits,
     )
     aspect = report.info.aspect
     if aspect is not None and abs(aspect - limits.reel_recommended_aspect) > 0.02:

@@ -30,12 +30,16 @@ class TemplateSuggester:
         self.templates = templates
 
     async def suggest(self, comment: CommentItem, classification: Classification) -> str | None:
-        key = classification.label if classification.label in self.templates else (
-            "question" if classification.is_question and "question" in self.templates else None)
+        key = (
+            classification.label
+            if classification.label in self.templates
+            else ("question" if classification.is_question and "question" in self.templates else None)
+        )
         if key is None:
             return None
         return self.templates[key].format_map(
-            {"username": comment.user.username or "", "text": comment.text, "label": classification.label})
+            {"username": comment.user.username or "", "text": comment.text, "label": classification.label}
+        )
 
 
 class SmartCommentsConfig(BaseModel):
@@ -43,12 +47,14 @@ class SmartCommentsConfig(BaseModel):
     media_amount: int = Field(5, ge=1, le=20)
     comments_per_media: int = Field(30, ge=1, le=100)
     suggest_for: list[str] = Field(default_factory=lambda: ["question", "price_inquiry", "availability", "praise"])
-    templates: dict[str, str] = Field(default_factory=lambda: {
-        "question": "Thanks for asking, @{username}! We have sent you the details in a DM.",
-        "price_inquiry": "@{username} thanks for your interest! Prices are in our highlights.",
-        "availability": "@{username} yes, it is available. Check the link in our bio.",
-        "praise": "Thank you so much, @{username}!",
-    })
+    templates: dict[str, str] = Field(
+        default_factory=lambda: {
+            "question": "Thanks for asking, @{username}! We have sent you the details in a DM.",
+            "price_inquiry": "@{username} thanks for your interest! Prices are in our highlights.",
+            "availability": "@{username} yes, it is available. Check the link in our bio.",
+            "praise": "Thank you so much, @{username}!",
+        }
+    )
     ignore_spam: bool = True
     keywords: dict[str, list[str]] = Field(default_factory=dict, description="Extra classifier rules")
 
@@ -98,12 +104,14 @@ class SmartCommentsPlugin(Plugin):
             if cls.is_spam and self.config.ignore_spam:
                 continue
             if cls.label not in self.config.suggest_for and not (
-                    cls.is_question and "question" in self.config.suggest_for):
+                cls.is_question and "question" in self.config.suggest_for
+            ):
                 continue
             text = await self.suggester.suggest(comment, cls)
             if text:
                 await self.instagram.request_comment_reply(
-                    comment, text, source=f"plugin:{self.name}", reason=f"{cls.label} comment")
+                    comment, text, source=f"plugin:{self.name}", reason=f"{cls.label} comment"
+                )
                 stats["suggested"] += 1
         await self.storage.set("last_stats", stats)
         return stats
@@ -113,5 +121,7 @@ class SmartCommentsPlugin(Plugin):
         stats = await self.check()
         pending = await self.review.count()
         labels = ", ".join(f"{k}: {v}" for k, v in stats["by_label"].items()) or "none"
-        await ctx.reply(f"{stats['new']} new comments ({labels}); {stats['suggested']} replies suggested; "
-                        f"{pending} items waiting for review. Use 'review' and 'approve <id>'.")
+        await ctx.reply(
+            f"{stats['new']} new comments ({labels}); {stats['suggested']} replies suggested; "
+            f"{pending} items waiting for review. Use 'review' and 'approve <id>'."
+        )

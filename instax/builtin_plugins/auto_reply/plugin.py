@@ -96,12 +96,24 @@ class AutoReplyPlugin(Plugin):
             return None
         reply = reply_tpl.format_map({"username": msg.username or "", "text": text, "label": label})
         needs_approval = rule.approval if rule and rule.approval is not None else self.config.mode == "approval"
-        record = {"thread_id": msg.thread_id, "username": msg.username, "rule": rule.name if rule else "fallback",
-                  "label": label, "text": text, "reply": reply, "approval": needs_approval}
+        record = {
+            "thread_id": msg.thread_id,
+            "username": msg.username,
+            "rule": rule.name if rule else "fallback",
+            "label": label,
+            "text": text,
+            "reply": reply,
+            "approval": needs_approval,
+        }
         if needs_approval:
             item = await self.instagram.request_dm_reply(
-                msg.thread_id, reply, source=f"plugin:{self.name}", reason=f"rule {record['rule']}",
-                dedupe_key=f"dm:{msg.message.id}", context={"username": msg.username, "incoming": text})
+                msg.thread_id,
+                reply,
+                source=f"plugin:{self.name}",
+                reason=f"rule {record['rule']}",
+                dedupe_key=f"dm:{msg.message.id}",
+                context={"username": msg.username, "incoming": text},
+            )
             record["review_id"] = item.id
         else:
             await self.instagram.send_message(msg.thread_id, reply)
@@ -116,5 +128,6 @@ class AutoReplyPlugin(Plugin):
             return
         day = datetime.now(timezone.utc).date().isoformat()
         count = await self.storage.get(f"day:{day}", 0)
-        await ctx.reply(f"mode={self.config.mode}, rules={[r.name for r in self.rules]}, "
-                        f"today={count}/{self.config.daily_cap}")
+        await ctx.reply(
+            f"mode={self.config.mode}, rules={[r.name for r in self.rules]}, today={count}/{self.config.daily_cap}"
+        )

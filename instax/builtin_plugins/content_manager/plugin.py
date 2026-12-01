@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,32 @@ from instax.media.validation import validate_media
 from instax.plugins import Plugin, command
 
 MEDIA_EXT = (".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov")
+
+
+def _scan_library(roots: list[Path], library: dict[str, dict[str, Any]]) -> dict[str, int]:
+    """Blocking directory walk (run in a thread). Mutates ``library`` in place."""
+    added = 0
+    for root in roots:
+        if not root.exists():
+            continue
+        for p in sorted(root.rglob("*")):
+            if p.suffix.lower() not in MEDIA_EXT or "published" in p.parts:
+                continue
+            key = str(p)
+            if key not in library:
+                rel = p.relative_to(root)
+                library[key] = {
+                    "path": key,
+                    "category": rel.parts[0] if len(rel.parts) > 1 else "uncategorized",
+                    "tags": [],
+                    "added_at": datetime.now(timezone.utc).isoformat(),
+                    "kind": "video" if p.suffix.lower() in (".mp4", ".mov") else "photo",
+                }
+                added += 1
+    removed = [k for k in library if not Path(k).exists()]
+    for k in removed:
+        del library[k]
+    return {"added": added, "removed": len(removed), "total": len(library)}
 
 
 class ContentManagerConfig(BaseModel):
@@ -38,26 +65,10 @@ class ContentManagerPlugin(Plugin):
     async def scan(self) -> dict[str, int]:
         """Index media files. The category defaults to the sub-folder name."""
         library: dict[str, dict[str, Any]] = await self.storage.get("library", {})
-        added = 0
-        for d in self.config.library_dirs:
-            root = self.check_path(d)
-            if not root.exists():
-                continue
-            for p in sorted(root.rglob("*")):
-                if p.suffix.lower() not in MEDIA_EXT or "published" in p.parts:
-                    continue
-                key = str(p)
-                if key not in library:
-                    rel = p.relative_to(root)
-                    library[key] = {"path": key, "category": rel.parts[0] if len(rel.parts) > 1 else "uncategorized",
-                                    "tags": [], "added_at": datetime.now(timezone.utc).isoformat(),
-                                    "kind": "video" if p.suffix.lower() in (".mp4", ".mov") else "photo"}
-                    added += 1
-        removed = [k for k in library if not Path(k).exists()]
-        for k in removed:
-            del library[k]
+        roots = [self.check_path(d) for d in self.config.library_dirs]
+        result = await asyncio.to_thread(_scan_library, roots, library)
         await self.storage.set("library", library)
-        return {"added": added, "removed": len(removed), "total": len(library)}
+        return result
 
     async def library(self, category: str | None = None, tag: str | None = None) -> list[dict[str, Any]]:
         items = list((await self.storage.get("library", {})).values())
@@ -112,27 +123,43 @@ class ContentManagerPlugin(Plugin):
         return dict(await self.storage.get("hashtag_groups", {}))
 
     # ------------------------------------------------------------------ drafts
-    async def create_draft(self, path: str | list[str], caption: str = "", *, kind: str | None = None,
-                           hashtag_group: str | None = None, category: str | None = None) -> Any:
+    async def create_draft(
+        self,
+        path: str | list[str],
+        caption: str = "",
+        *,
+        kind: str | None = None,
+        hashtag_group: str | None = None,
+        category: str | None = None,
+    ) -> Any:
         paths = [path] if isinstance(path, str) else list(path)
         resolved = [str(self.check_path(p)) for p in paths]
         if kind is None:
-            kind = "carousel" if len(resolved) > 1 else (
-                "reel" if Path(resolved[0]).suffix.lower() in (".mp4", ".mov") else "photo")
+            kind = (
+                "carousel"
+                if len(resolved) > 1
+                else ("reel" if Path(resolved[0]).suffix.lower() in (".mp4", ".mov") else "photo")
+            )
         tags = (await self.hashtag_group(hashtag_group)).tags if hashtag_group else []
         build_caption(caption, tags)  # validates limits early
-        return await self.instagram.drafts.create(kind, resolved, caption, hashtags=tags, category=category,
-                                                  status="ready")
+        return await self.instagram.drafts.create(
+            kind, resolved, caption, hashtags=tags, category=category, status="ready"
+        )
 
     # ------------------------------------------------------------------ commands
     @command("drafts", description="List drafts (optionally by category)")
     async def drafts_cmd(self, ctx: Context, category: str = "") -> None:
         drafts = await self.instagram.drafts.list(category=category or None)
-        await ctx.reply("\n".join(f"{d.id} [{d.status}] {d.kind} {d.category or '-'} {d.caption[:40]!r}"
-                                  for d in drafts) or "No drafts")
+        await ctx.reply(
+            "\n".join(f"{d.id} [{d.status}] {d.kind} {d.category or '-'} {d.caption[:40]!r}" for d in drafts)
+            or "No drafts"
+        )
 
-    @command("hashtags", description="Show or edit a hashtag group: hashtags <group> [add|remove tags...]",
-             filters=[owner_only])
+    @command(
+        "hashtags",
+        description="Show or edit a hashtag group: hashtags <group> [add|remove tags...]",
+        filters=[owner_only],
+    )
     async def hashtags_cmd(self, ctx: Context, group: str = "", action: str = "", *tags: str) -> None:
         if not group:
             groups = await self.hashtag_groups()
@@ -151,5 +178,6 @@ class ContentManagerPlugin(Plugin):
     async def library_cmd(self, ctx: Context) -> None:
         result = await self.scan()
         cats = await self.categories()
-        await ctx.reply(f"{result['total']} files ({result['added']} new). "
-                        + ", ".join(f"{k}: {v}" for k, v in cats.items()))
+        await ctx.reply(
+            f"{result['total']} files ({result['added']} new). " + ", ".join(f"{k}: {v}" for k, v in cats.items())
+        )

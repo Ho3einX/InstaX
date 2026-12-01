@@ -17,10 +17,38 @@ from instax.models import MediaItem
 from instax.utils import extract_hashtags
 
 QUESTION_WORDS = (
-    "what", "why", "how", "when", "where", "who", "which", "is", "are", "can", "could", "do", "does", "did",
-    "will", "would", "should", "may", "price",
+    "what",
+    "why",
+    "how",
+    "when",
+    "where",
+    "who",
+    "which",
+    "is",
+    "are",
+    "can",
+    "could",
+    "do",
+    "does",
+    "did",
+    "will",
+    "would",
+    "should",
+    "may",
+    "price",
     # Persian
-    "چرا", "چطور", "چگونه", "کی", "کجا", "چه", "چی", "آیا", "چند", "کدوم", "کدام", "قیمت",
+    "چرا",
+    "چطور",
+    "چگونه",
+    "کی",
+    "کجا",
+    "چه",
+    "چی",
+    "آیا",
+    "چند",
+    "کدوم",
+    "کدام",
+    "قیمت",
 )
 
 DEFAULT_RULES: dict[str, list[str]] = {
@@ -92,8 +120,9 @@ class ContentClassifier:
             label = max(scores, key=lambda k: (scores[k], k != "greeting"))
         else:
             label = "question" if question else self.default_label
-        return Classification(label=label, scores=scores, is_question=question,
-                              is_spam=scores.get("spam", 0) > 0, keywords=hits)
+        return Classification(
+            label=label, scores=scores, is_question=question, is_spam=scores.get("spam", 0) > 0, keywords=hits
+        )
 
 
 class KeywordFilter:
@@ -142,7 +171,8 @@ def hashtag_analysis(medias: Iterable[MediaItem], followers: int | None = None) 
         }
         if followers:
             row["avg_engagement_rate"] = round(
-                statistics.mean((m.like_count + m.comment_count) / followers * 100 for m in items), 3)
+                statistics.mean((m.like_count + m.comment_count) / followers * 100 for m in items), 3
+            )
         rows.append(row)
     rows.sort(key=lambda r: (r["avg_likes"] + r["avg_comments"], r["posts"]), reverse=True)
     return rows
@@ -157,7 +187,7 @@ def engagement_analysis(medias: list[MediaItem], followers: int | None = None) -
     by_weekday: dict[str, list[int]] = defaultdict(list)
     by_hour: dict[int, list[int]] = defaultdict(list)
     by_kind: dict[str, list[int]] = defaultdict(list)
-    for m, t in zip(ordered, totals):
+    for m, t in zip(ordered, totals, strict=True):
         if m.taken_at:
             by_weekday[m.taken_at.strftime("%A")].append(t)
             by_hour[m.taken_at.hour].append(t)
@@ -175,8 +205,10 @@ def engagement_analysis(medias: list[MediaItem], followers: int | None = None) -
         "best_hour_utc": max(by_hour, key=lambda k: statistics.mean(by_hour[k])) if by_hour else None,
         "by_kind": {k: round(statistics.mean(v), 2) for k, v in by_kind.items()},
         "trend_percent": trend,
-        "top_posts": [{"url": m.url, "interactions": t} for m, t in
-                      sorted(zip(ordered, totals), key=lambda x: x[1], reverse=True)[:5]],
+        "top_posts": [
+            {"url": m.url, "interactions": t}
+            for m, t in sorted(zip(ordered, totals, strict=True), key=lambda x: x[1], reverse=True)[:5]
+        ],
     }
     if followers:
         result["avg_engagement_rate"] = round(statistics.mean(totals) / followers * 100, 3)

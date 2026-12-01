@@ -90,8 +90,15 @@ class AlgorithmMetrics:
 class AlgorithmContext:
     """Passed to ``Algorithm.execute``. ``results`` is shared along a chain."""
 
-    def __init__(self, *, event: str | None, data: Any, instagram: Instagram | None, engine: AlgorithmEngine,
-                 results: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        event: str | None,
+        data: Any,
+        instagram: Instagram | None,
+        engine: AlgorithmEngine,
+        results: dict[str, Any] | None = None,
+    ) -> None:
         self.event = event
         self.data = data
         self.instagram = instagram
@@ -119,12 +126,14 @@ class AlgorithmContext:
             raise AlgorithmError("no Instagram facade available")
         return await self.instagram.request_comment_reply(comment, text, source="algorithm", reason=reason)
 
-    async def suggest_dm_reply(self, thread_id: str, text: str, *, reason: str | None = None,
-                               dedupe_key: str | None = None) -> ReviewItem:
+    async def suggest_dm_reply(
+        self, thread_id: str, text: str, *, reason: str | None = None, dedupe_key: str | None = None
+    ) -> ReviewItem:
         if self.instagram is None:
             raise AlgorithmError("no Instagram facade available")
-        return await self.instagram.direct.request_reply(thread_id, text, source="algorithm", reason=reason,
-                                                         dedupe_key=dedupe_key)
+        return await self.instagram.direct.request_reply(
+            thread_id, text, source="algorithm", reason=reason, dedupe_key=dedupe_key
+        )
 
 
 class Algorithm:
@@ -153,15 +162,18 @@ class Algorithm:
     def matches(self, event: str | None) -> bool:
         if event is None:
             return True
-        for t in self.triggers:
-            if t in ("*", event) or (t.endswith(".*") and event.startswith(t[:-1])):
-                return True
-        return False
+        return any(t in ("*", event) or (t.endswith(".*") and event.startswith(t[:-1])) for t in self.triggers)
 
 
 class AlgorithmEngine:
-    def __init__(self, *, instagram: Instagram | None = None, records: RecordStore | None = None,
-                 classifier: ContentClassifier | None = None, history_size: int = 500) -> None:
+    def __init__(
+        self,
+        *,
+        instagram: Instagram | None = None,
+        records: RecordStore | None = None,
+        classifier: ContentClassifier | None = None,
+        history_size: int = 500,
+    ) -> None:
         self.instagram = instagram
         self.records = records
         self.classifier = classifier or ContentClassifier()
@@ -193,7 +205,7 @@ class AlgorithmEngine:
         except KeyError:
             raise AlgorithmError(f"unknown algorithm {name!r}") from None
 
-    def list(self) -> list[Algorithm]:
+    def all(self) -> list[Algorithm]:
         return sorted(self._algorithms.values(), key=lambda a: (-a.priority, a.name))
 
     def triggers(self) -> set[str]:
@@ -240,13 +252,12 @@ class AlgorithmEngine:
         ctx = AlgorithmContext(event=event, data=data, instagram=self.instagram, engine=self)
         return await self._run_one(alg, ctx)
 
-    async def dispatch(self, event: str, data: Any = None,
-                       only: Iterable[str] | None = None) -> list[AlgorithmResult]:
+    async def dispatch(self, event: str, data: Any = None, only: Iterable[str] | None = None) -> list[AlgorithmResult]:
         """Run every enabled algorithm triggered by ``event`` as a priority-ordered chain."""
         wanted = set(only) if only is not None else None
         ctx = AlgorithmContext(event=event, data=data, instagram=self.instagram, engine=self)
         results = []
-        for alg in self.list():
+        for alg in self.all():
             if not alg.enabled or not alg.matches(event) or (wanted is not None and alg.name not in wanted):
                 continue
             results.append(await self._run_one(alg, ctx))

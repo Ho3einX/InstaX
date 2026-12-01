@@ -52,10 +52,8 @@ def render(template: Any, data: Any, extra: dict[str, Any] | None = None) -> Any
 
     def sub(m: re.Match[str]) -> str:
         path = m.group(1)
-        if extra and path.split(".")[0] in extra:
-            value = get_field(extra, path)
-        else:
-            value = get_field(data, path)
+        source = extra if extra and path.split(".")[0] in extra else data
+        value = get_field(source, path)
         return m.group(0) if value is _MISSING else str(value)
 
     return _TEMPLATE_RE.sub(sub, template)
@@ -76,8 +74,17 @@ class TriggerDef(BaseModel):
         return v
 
 
-ACTION_TYPES = ("log", "notify", "emit", "run_task", "call", "set", "review_dm_reply", "review_comment_reply",
-                "stop_if")
+ACTION_TYPES = (
+    "log",
+    "notify",
+    "emit",
+    "run_task",
+    "call",
+    "set",
+    "review_dm_reply",
+    "review_comment_reply",
+    "stop_if",
+)
 
 
 class ActionDef(BaseModel):
@@ -120,9 +127,16 @@ class WorkflowRun:
     duration_ms: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
-        return {"workflow": self.workflow, "event": self.event, "actions": self.actions_done,
-                "stopped": self.stopped, "error": self.error, "started_at": self.started_at,
-                "duration_ms": self.duration_ms, "vars": self.vars}
+        return {
+            "workflow": self.workflow,
+            "event": self.event,
+            "actions": self.actions_done,
+            "stopped": self.stopped,
+            "error": self.error,
+            "started_at": self.started_at,
+            "duration_ms": self.duration_ms,
+            "vars": self.vars,
+        }
 
 
 @dataclass
@@ -148,9 +162,15 @@ class WorkflowEngine:
         self._hour_runs: dict[str, list[float]] = {}
         self.log = get_logger("workflows")
         self._actions: dict[str, ActionFunc] = {
-            "log": self._a_log, "notify": self._a_notify, "emit": self._a_emit, "run_task": self._a_run_task,
-            "call": self._a_call, "set": self._a_set, "review_dm_reply": self._a_review_dm,
-            "review_comment_reply": self._a_review_comment, "stop_if": self._a_stop_if,
+            "log": self._a_log,
+            "notify": self._a_notify,
+            "emit": self._a_emit,
+            "run_task": self._a_run_task,
+            "call": self._a_call,
+            "set": self._a_set,
+            "review_dm_reply": self._a_review_dm,
+            "review_comment_reply": self._a_review_comment,
+            "stop_if": self._a_stop_if,
         }
 
     # ------------------------------------------------------------------ definitions
@@ -272,8 +292,9 @@ class WorkflowEngine:
         return p.get("message")
 
     async def _a_notify(self, p: dict[str, Any], run: WorkflowRun) -> Any:
-        return await self._svc("notify")(p.get("title", run.workflow), p.get("message", ""),
-                                         level=p.get("level", "info"))
+        return await self._svc("notify")(
+            p.get("title", run.workflow), p.get("message", ""), level=p.get("level", "info")
+        )
 
     async def _a_emit(self, p: dict[str, Any], run: WorkflowRun) -> Any:
         event = p.get("event")
@@ -301,16 +322,18 @@ class WorkflowEngine:
         thread_id = p.get("thread_id") or get_field(run.data, "thread_id")
         if thread_id is _MISSING or not thread_id:
             raise WorkflowError("review_dm_reply needs a thread_id in the event or the action")
-        item = await self._svc("request_dm_reply")(str(thread_id), p["text"], source=f"workflow:{run.workflow}",
-                                                    reason=p.get("reason"))
+        item = await self._svc("request_dm_reply")(
+            str(thread_id), p["text"], source=f"workflow:{run.workflow}", reason=p.get("reason")
+        )
         return getattr(item, "id", item)
 
     async def _a_review_comment(self, p: dict[str, Any], run: WorkflowRun) -> Any:
         comment = get_field(run.data, p.get("comment_field", "comment"))
         if comment is _MISSING:
             comment = run.data
-        item = await self._svc("request_comment_reply")(comment, p["text"], source=f"workflow:{run.workflow}",
-                                                         reason=p.get("reason"))
+        item = await self._svc("request_comment_reply")(
+            comment, p["text"], source=f"workflow:{run.workflow}", reason=p.get("reason")
+        )
         return getattr(item, "id", item)
 
     async def _a_stop_if(self, p: dict[str, Any], run: WorkflowRun) -> Any:

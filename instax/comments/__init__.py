@@ -61,9 +61,16 @@ class CommentService:
             raise InstaXError("reply text is empty")
         return await self.review.submit(
             REVIEW_KIND,
-            {"media_id": comment.media_id, "comment_pk": comment.pk, "text": text,
-             "comment_text": comment.text, "username": comment.user.username},
-            target=comment.media_id, source=source, reason=reason,
+            {
+                "media_id": comment.media_id,
+                "comment_pk": comment.pk,
+                "text": text,
+                "comment_text": comment.text,
+                "username": comment.user.username,
+            },
+            target=comment.media_id,
+            source=source,
+            reason=reason,
             dedupe_key=f"{REVIEW_KIND}:{comment.pk}",
         )
 

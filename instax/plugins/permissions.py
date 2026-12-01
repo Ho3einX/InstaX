@@ -139,4 +139,4 @@ class PermissionedInstagram:
 
     def __dir__(self) -> list[str]:
         names = [n for n, p in {**FACADE_METHODS, **FACADE_ATTRS}.items() if p.value in self._granted]
-        return sorted(names) + ["can"]
+        return [*sorted(names), "can"]

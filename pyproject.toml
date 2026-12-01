@@ -71,7 +71,7 @@ select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "SIM", "RUF"]
 ignore = ["S101", "S311", "S603", "S607", "RUF012", "B008", "S608", "UP007", "UP045"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S", "B", "ASYNC"]
+"tests/*" = ["S", "B", "ASYNC", "RUF059", "RUF007"]
 "examples/*" = ["S"]
 
 [tool.mypy]
@@ -81,4 +81,5 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 no_implicit_optional = true
 ignore_missing_imports = true
+plugins = ["pydantic.mypy"]
 packages = ["instax"]

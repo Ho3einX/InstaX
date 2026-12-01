@@ -88,15 +88,37 @@ class DraftStore:
         await self._ready()
         now = time.time()
         draft = Draft(
-            id=new_id("d_"), kind=kind, paths=[paths] if isinstance(paths, str) else [str(p) for p in paths],
-            caption=caption, hashtags=list(hashtags or []), location=location, thumbnail=thumbnail,
-            category=category, notes=notes, status=status, created_at=now, updated_at=now,
+            id=new_id("d_"),
+            kind=kind,
+            paths=[paths] if isinstance(paths, str) else [str(p) for p in paths],
+            caption=caption,
+            hashtags=list(hashtags or []),
+            location=location,
+            thumbnail=thumbnail,
+            category=category,
+            notes=notes,
+            status=status,
+            created_at=now,
+            updated_at=now,
         )
         await self.db.execute(
             "INSERT INTO drafts(id, kind, paths, caption, hashtags, location, thumbnail, category, status, notes,"
             " media_pk, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (draft.id, draft.kind, json.dumps(draft.paths), draft.caption, json.dumps(draft.hashtags),
-             draft.location, draft.thumbnail, draft.category, draft.status, draft.notes, None, now, now),
+            (
+                draft.id,
+                draft.kind,
+                json.dumps(draft.paths),
+                draft.caption,
+                json.dumps(draft.hashtags),
+                draft.location,
+                draft.thumbnail,
+                draft.category,
+                draft.status,
+                draft.notes,
+                None,
+                now,
+                now,
+            ),
         )
         return draft
 
@@ -108,8 +130,7 @@ class DraftStore:
         return Draft.from_row(row)
 
     async def update(self, draft_id: str, **changes: Any) -> Draft:
-        allowed = {"caption", "hashtags", "location", "thumbnail", "category", "status", "notes", "paths",
-                   "media_pk"}
+        allowed = {"caption", "hashtags", "location", "thumbnail", "category", "status", "notes", "paths", "media_pk"}
         bad = set(changes) - allowed
         if bad:
             raise InstaXError(f"cannot update draft fields: {sorted(bad)}")
@@ -122,8 +143,19 @@ class DraftStore:
         await self.db.execute(
             "UPDATE drafts SET paths=?, caption=?, hashtags=?, location=?, thumbnail=?, category=?, status=?,"
             " notes=?, media_pk=?, updated_at=? WHERE id=?",
-            (json.dumps(draft.paths), draft.caption, json.dumps(draft.hashtags), draft.location, draft.thumbnail,
-             draft.category, draft.status, draft.notes, draft.media_pk, draft.updated_at, draft.id),
+            (
+                json.dumps(draft.paths),
+                draft.caption,
+                json.dumps(draft.hashtags),
+                draft.location,
+                draft.thumbnail,
+                draft.category,
+                draft.status,
+                draft.notes,
+                draft.media_pk,
+                draft.updated_at,
+                draft.id,
+            ),
         )
         return draft
 
@@ -131,9 +163,7 @@ class DraftStore:
         await self._ready()
         return bool(await self.db.execute("DELETE FROM drafts WHERE id=?", (draft_id,)))
 
-    async def list(
-        self, *, status: str | None = None, category: str | None = None, limit: int = 100
-    ) -> list[Draft]:
+    async def list(self, *, status: str | None = None, category: str | None = None, limit: int = 100) -> list[Draft]:
         await self._ready()
         sql = "SELECT * FROM drafts WHERE 1=1"
         params: list[Any] = []

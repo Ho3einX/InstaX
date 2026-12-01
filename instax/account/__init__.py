@@ -68,23 +68,28 @@ class AccountManager:
     async def stats(self) -> AccountStats:
         info = await self.client.user_info(self._uid())
         return AccountStats(
-            user_id=info.pk, username=info.username, followers=info.follower_count or 0,
-            following=info.following_count or 0, media_count=info.media_count or 0,
+            user_id=info.pk,
+            username=info.username,
+            followers=info.follower_count or 0,
+            following=info.following_count or 0,
+            media_count=info.media_count or 0,
         )
 
     async def snapshot(self) -> AccountStats:
         """Fetch stats and store them so growth can be computed later."""
         stats = await self.stats()
         if self.records is not None:
-            await self.records.add(f"account_stats:{self.client.profile}", stats.to_dict(),
-                                   created_at=stats.captured_at)
+            await self.records.add(
+                f"account_stats:{self.client.profile}", stats.to_dict(), created_at=stats.captured_at
+            )
         return stats
 
     async def snapshots(self, *, since: float | None = None, limit: int = 1000) -> list[dict[str, Any]]:
         if self.records is None:
             return []
-        return await self.records.list(f"account_stats:{self.client.profile}", since=since, limit=limit,
-                                       newest_first=False)
+        return await self.records.list(
+            f"account_stats:{self.client.profile}", since=since, limit=limit, newest_first=False
+        )
 
     async def edit_profile(self, **fields: Any) -> Profile:
         """Edit profile fields supported by instagrapi ``account_edit``."""
@@ -142,12 +147,20 @@ class AccountManager:
         if history:
             follower_change = stats.followers - int(history[0]["followers"])
         return ActivitySummary(
-            days=days, posts=n, likes=likes, comments=comments,
-            avg_likes=round(likes / n, 2) if n else 0.0, avg_comments=round(comments / n, 2) if n else 0.0,
-            engagement_rate=engagement, follower_change=follower_change,
+            days=days,
+            posts=n,
+            likes=likes,
+            comments=comments,
+            avg_likes=round(likes / n, 2) if n else 0.0,
+            avg_comments=round(comments / n, 2) if n else 0.0,
+            engagement_rate=engagement,
+            follower_change=follower_change,
             top_post={"pk": top.pk, "url": top.url, "likes": top.like_count, "comments": top.comment_count}
-            if top else None,
-            posts_by_weekday=dict(weekdays), posts_by_kind=dict(kinds), top_hashtags=tags.most_common(10),
+            if top
+            else None,
+            posts_by_weekday=dict(weekdays),
+            posts_by_kind=dict(kinds),
+            top_hashtags=tags.most_common(10),
         )
 
 

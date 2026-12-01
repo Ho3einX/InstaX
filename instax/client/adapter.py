@@ -210,9 +210,7 @@ class InstagramClient:
             # The worker thread is still using the (non thread-safe) client.
             # Remember it so the next call waits for it before sending anything.
             self._pending = fut
-            raise ex.RequestTimeoutError(
-                f"Instagram call did not finish within {self.request_timeout:.0f}s"
-            ) from None
+            raise ex.RequestTimeoutError(f"Instagram call did not finish within {self.request_timeout:.0f}s") from None
 
     async def _wait_pending(self) -> None:
         pending = self._pending
@@ -284,12 +282,16 @@ class InstagramClient:
             if isinstance(error, ex.RateLimitedError):
                 self._register_limit(error)
                 raise error
-            if isinstance(error, ex.LoginRequiredError) and self.auto_relogin and not relogged:
-                if self._credentials_or_none() is not None:
-                    relogged = True
-                    self.log.warning("session expired during %s, logging in again", method)
-                    await self.login(force=True)
-                    continue
+            if (
+                isinstance(error, ex.LoginRequiredError)
+                and self.auto_relogin
+                and not relogged
+                and self._credentials_or_none() is not None
+            ):
+                relogged = True
+                self.log.warning("session expired during %s, logging in again", method)
+                await self.login(force=True)
+                continue
             if isinstance(error, ex.NetworkError) and is_read and attempts <= self.max_retries:
                 self.stats["retries"] += 1
                 delay = min(60.0, 2.0 * 2 ** (attempts - 1)) * (1 + 0.2 * random.random())
@@ -476,9 +478,7 @@ class InstagramClient:
         if self.dry_run:
             self._dry("album_upload", paths=[str(p) for p in paths])
             return self._fake_media(8, caption)
-        return MediaItem.from_ig(
-            await self.call("album_upload", [Path(p) for p in paths], caption, location=location)
-        )
+        return MediaItem.from_ig(await self.call("album_upload", [Path(p) for p in paths], caption, location=location))
 
     async def media_edit(self, media_id: str, caption: str) -> dict[str, Any]:
         if self.dry_run:
@@ -502,8 +502,9 @@ class InstagramClient:
         """Post a comment (or a reply). Bots must route this through the review queue."""
         if self.dry_run:
             self._dry("media_comment", media_id=media_id, reply_to=replied_to_comment_id)
-            return CommentItem(pk=new_id("dry"), text=text, user=UserSummary(pk=self.user_id or "dry"),
-                               media_id=media_id)
+            return CommentItem(
+                pk=new_id("dry"), text=text, user=UserSummary(pk=self.user_id or "dry"), media_id=media_id
+            )
         reply_id = int(replied_to_comment_id) if replied_to_comment_id is not None else None
         comment = await self.call("media_comment", media_id, text, replied_to_comment_id=reply_id)
         self.audit.record("comment", actor=self.profile, target=media_id, reply_to=replied_to_comment_id)
@@ -531,8 +532,14 @@ class InstagramClient:
             raise ValueError("direct_send needs user_ids or thread_ids")
         if self.dry_run:
             self._dry("direct_send", user_ids=user_ids, thread_ids=thread_ids)
-            return DirectMessageItem(id=new_id("dry"), thread_id=str((thread_ids or [None])[0]),
-                                     user_id=self.user_id, text=text, timestamp=None, is_sent_by_viewer=True)
+            return DirectMessageItem(
+                id=new_id("dry"),
+                thread_id=str(thread_ids[0]) if thread_ids else None,
+                user_id=self.user_id,
+                text=text,
+                timestamp=None,
+                is_sent_by_viewer=True,
+            )
         msg = await self.call(
             "direct_send",
             text,
@@ -545,8 +552,14 @@ class InstagramClient:
     async def direct_answer(self, thread_id: str | int, text: str) -> DirectMessageItem:
         if self.dry_run:
             self._dry("direct_answer", thread_id=str(thread_id))
-            return DirectMessageItem(id=new_id("dry"), thread_id=str(thread_id), user_id=self.user_id,
-                                     text=text, timestamp=None, is_sent_by_viewer=True)
+            return DirectMessageItem(
+                id=new_id("dry"),
+                thread_id=str(thread_id),
+                user_id=self.user_id,
+                text=text,
+                timestamp=None,
+                is_sent_by_viewer=True,
+            )
         msg = await self.call("direct_answer", int(thread_id), text)
         self.audit.record("direct_send", actor=self.profile, target=str(thread_id))
         return DirectMessageItem.from_ig(msg, str(thread_id))

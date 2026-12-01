@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -72,14 +73,24 @@ class DirectService:
         return await self.client.direct_send(text, user_ids=[uid])
 
     async def request_reply(
-        self, thread_id: str, text: str, *, source: str = "auto_reply", reason: str | None = None,
-        dedupe_key: str | None = None, context: dict[str, Any] | None = None,
+        self,
+        thread_id: str,
+        text: str,
+        *,
+        source: str = "auto_reply",
+        reason: str | None = None,
+        dedupe_key: str | None = None,
+        context: dict[str, Any] | None = None,
     ) -> ReviewItem:
         if self.review is None:
             raise InstaXError("no review queue configured")
         return await self.review.submit(
-            REVIEW_KIND, {"thread_id": thread_id, "text": text, **(context or {})}, target=thread_id,
-            source=source, reason=reason, dedupe_key=dedupe_key,
+            REVIEW_KIND,
+            {"thread_id": thread_id, "text": text, **(context or {})},
+            target=thread_id,
+            source=source,
+            reason=reason,
+            dedupe_key=dedupe_key,
         )
 
     async def _execute_reply(self, payload: dict[str, Any]) -> Any:
@@ -161,10 +172,8 @@ class DMPoller:
                 self.log.warning("DM polling paused for %.0fs: %s", wait, err)
             except InstaXError as err:
                 self.log.error("DM polling failed: %s", err)
-            try:
+            with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self._stop.wait(), timeout=wait)
-            except asyncio.TimeoutError:
-                pass
 
 
 def _is_newer(a: str, b: str) -> bool:

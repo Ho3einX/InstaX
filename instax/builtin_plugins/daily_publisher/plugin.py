@@ -9,6 +9,7 @@ the media overrides the caption template.
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -25,6 +26,11 @@ from instax.utils import new_id
 
 PHOTO_EXT = (".jpg", ".jpeg", ".png", ".webp")
 VIDEO_EXT = (".mp4", ".mov")
+
+
+def _read_caption_file(path: str) -> str | None:
+    p = Path(path)
+    return p.read_text(encoding="utf-8").strip() if p.exists() else None
 
 
 class DailyPublisherConfig(BaseModel):
@@ -54,8 +60,9 @@ class DailyPublisherPlugin(Plugin):
         if cfg.publish_time:
             tz = cfg.timezone or self.context.app_config.get("scheduler", {}).get("timezone", "UTC")
             if cfg.days:
-                self.schedule("weekly", cfg.days, cfg.publish_time, "daily_publisher.publish_next",
-                              name="daily-publisher", tz=tz)
+                self.schedule(
+                    "weekly", cfg.days, cfg.publish_time, "daily_publisher.publish_next", name="daily-publisher", tz=tz
+                )
             else:
                 self.schedule("daily", cfg.publish_time, "daily_publisher.publish_next", name="daily-publisher", tz=tz)
 
@@ -63,15 +70,22 @@ class DailyPublisherPlugin(Plugin):
     async def queue(self) -> list[dict[str, Any]]:
         return list(await self.storage.get("queue", []))
 
-    async def enqueue(self, paths: list[str] | str, caption: str | None = None, *, kind: str | None = None,
-                      preset: str | None = None) -> dict[str, Any]:
+    async def enqueue(
+        self, paths: list[str] | str, caption: str | None = None, *, kind: str | None = None, preset: str | None = None
+    ) -> dict[str, Any]:
         items = [paths] if isinstance(paths, str) else list(paths)
         resolved = [str(self.check_path(p)) for p in items]
-        for p in resolved:
-            if not Path(p).exists():
-                raise InstaXError(f"{p} does not exist")
-        entry = {"id": new_id("q_"), "paths": resolved, "caption": caption, "kind": kind or self._kind_for(resolved),
-                 "preset": preset, "added_at": datetime.now(timezone.utc).isoformat()}
+        missing = await asyncio.to_thread(lambda: [p for p in resolved if not Path(p).exists()])
+        if missing:
+            raise InstaXError(f"{missing[0]} does not exist")
+        entry = {
+            "id": new_id("q_"),
+            "paths": resolved,
+            "caption": caption,
+            "kind": kind or self._kind_for(resolved),
+            "preset": preset,
+            "added_at": datetime.now(timezone.utc).isoformat(),
+        }
         queue = await self.queue()
         queue.append(entry)
         await self.storage.set("queue", queue)
@@ -99,9 +113,12 @@ class DailyPublisherPlugin(Plugin):
         if not self.config.media_dir:
             return []
         root = self.check_path(self.config.media_dir)
+        return await asyncio.to_thread(self._scan_folder, root, await self._published())
+
+    def _scan_folder(self, root: Path, done: set[str]) -> list[dict[str, Any]]:
+        """Blocking directory listing (run in a thread)."""
         if not root.exists():
             return []
-        done = await self._published()
         out = []
         for entry in sorted(root.iterdir(), key=lambda p: p.name.lower()):
             if entry.name.startswith(".") or entry.name == "published" or str(entry) in done:
@@ -109,11 +126,23 @@ class DailyPublisherPlugin(Plugin):
             if entry.is_dir():
                 imgs = sorted(str(p) for p in entry.iterdir() if p.suffix.lower() in PHOTO_EXT + VIDEO_EXT)
                 if 2 <= len(imgs) <= 10:
-                    out.append({"source": str(entry), "paths": imgs, "kind": "carousel",
-                                "caption_file": str(entry / "caption.txt")})
+                    out.append(
+                        {
+                            "source": str(entry),
+                            "paths": imgs,
+                            "kind": "carousel",
+                            "caption_file": str(entry / "caption.txt"),
+                        }
+                    )
             elif entry.suffix.lower() in PHOTO_EXT + VIDEO_EXT:
-                out.append({"source": str(entry), "paths": [str(entry)], "kind": self._kind_for([str(entry)]),
-                            "caption_file": str(entry.with_suffix(entry.suffix + ".txt"))})
+                out.append(
+                    {
+                        "source": str(entry),
+                        "paths": [str(entry)],
+                        "kind": self._kind_for([str(entry)]),
+                        "caption_file": str(entry.with_suffix(entry.suffix + ".txt")),
+                    }
+                )
         return out
 
     # ------------------------------------------------------------------ captions
@@ -121,8 +150,8 @@ class DailyPublisherPlugin(Plugin):
         when = when or datetime.now()
         caption = item.get("caption")
         cap_file = item.get("caption_file")
-        if not caption and cap_file and Path(cap_file).exists():
-            caption = Path(cap_file).read_text(encoding="utf-8").strip()
+        if not caption and cap_file:
+            caption = await asyncio.to_thread(_read_caption_file, cap_file)
         if not caption:
             templates = self.config.caption_templates or ["{weekday} post"]
             counter = int(await self.storage.get("template_counter", 0))
@@ -135,7 +164,8 @@ class DailyPublisherPlugin(Plugin):
             if preset not in self.config.hashtag_presets:
                 raise InstaXError(f"unknown hashtag preset {preset!r}")
             tags = HashtagCollection(preset, self.config.hashtag_presets[preset]).pick(
-                self.config.hashtags_per_post, shuffle=True, seed=when.toordinal())
+                self.config.hashtags_per_post, shuffle=True, seed=when.toordinal()
+            )
         return caption, tags
 
     # ------------------------------------------------------------------ publishing
@@ -152,19 +182,25 @@ class DailyPublisherPlugin(Plugin):
         if item is None:
             self.log.warning("nothing to publish: queue and media folder are empty")
             if self.config.notify_on_failure:
-                await self.notify("Daily publisher", "Nothing to publish: the queue and media folder are empty",
-                                  level="warning")
+                await self.notify(
+                    "Daily publisher", "Nothing to publish: the queue and media folder are empty", level="warning"
+                )
             return None
         caption, tags = await self.build_caption(item)
-        method = {"photo": self.instagram.publish_photo, "video": self.instagram.publish_video,
-                  "reel": self.instagram.publish_reel}.get(item["kind"])
+        method = {
+            "photo": self.instagram.publish_photo,
+            "video": self.instagram.publish_video,
+            "reel": self.instagram.publish_reel,
+        }.get(item["kind"])
         try:
             if item["kind"] == "carousel":
-                result = await self.instagram.publish_carousel(item["paths"], caption, hashtags=tags,
-                                                               location=self.config.location, source=self.name)
+                result = await self.instagram.publish_carousel(
+                    item["paths"], caption, hashtags=tags, location=self.config.location, source=self.name
+                )
             elif method is not None:
-                result = await method(item["paths"][0], caption, hashtags=tags, location=self.config.location,
-                                      source=self.name)
+                result = await method(
+                    item["paths"][0], caption, hashtags=tags, location=self.config.location, source=self.name
+                )
             else:
                 raise InstaXError(f"unknown kind {item['kind']!r}")
         except Exception as exc:
@@ -184,8 +220,12 @@ class DailyPublisherPlugin(Plugin):
                 dest = self.check_path(Path(self.config.media_dir) / "published")
                 dest.mkdir(exist_ok=True)
                 shutil.move(item["source"], dest / Path(item["source"]).name)
-        info = {"kind": item["kind"], "media_pk": result.media_pk, "duplicate": result.duplicate,
-                "files": [Path(p).name for p in item["paths"]]}
+        info = {
+            "kind": item["kind"],
+            "media_pk": result.media_pk,
+            "duplicate": result.duplicate,
+            "files": [Path(p).name for p in item["paths"]],
+        }
         await self.emit("published", info)
         if self.config.notify_on_success:
             await self.notify("Published", f"{item['kind']} {info['files'][0]} -> {result.media_pk}")
@@ -197,17 +237,25 @@ class DailyPublisherPlugin(Plugin):
         if not self.config.publish_time:
             return []
         tz = self.config.timezone or self.context.app_config.get("scheduler", {}).get("timezone", "UTC")
-        trig = (WeeklyTrigger(self.config.days, self.config.publish_time, tz) if self.config.days
-                else DailyTrigger(self.config.publish_time, tz))
+        trig = (
+            WeeklyTrigger(self.config.days, self.config.publish_time, tz)
+            if self.config.days
+            else DailyTrigger(self.config.publish_time, tz)
+        )
         now = datetime.now(timezone.utc)
         slots = [s for s in trig.upcoming(days * 7, now) if s <= now + timedelta(days=days)]
         upcoming = [*(await self.queue()), *await self.folder_candidates()]
         out = []
         for i, slot in enumerate(slots):
             item = upcoming[i] if i < len(upcoming) else None
-            out.append({"at": slot.isoformat(), "kind": item["kind"] if item else None,
-                        "files": [Path(p).name for p in item["paths"]] if item else [],
-                        "source": "queue" if item and "id" in item else ("folder" if item else None)})
+            out.append(
+                {
+                    "at": slot.isoformat(),
+                    "kind": item["kind"] if item else None,
+                    "files": [Path(p).name for p in item["paths"]] if item else [],
+                    "source": "queue" if item and "id" in item else ("folder" if item else None),
+                }
+            )
         return out
 
     # ------------------------------------------------------------------ commands
@@ -225,8 +273,10 @@ class DailyPublisherPlugin(Plugin):
     @command("calendar", description="Upcoming publishing slots")
     async def calendar_cmd(self, ctx: Context, days: int = 7) -> None:
         rows = await self.calendar(days)
-        await ctx.reply("\n".join(f"{r['at'][:16]} {r['kind'] or '-'} {', '.join(r['files'])}" for r in rows)
-                        or "No schedule configured")
+        await ctx.reply(
+            "\n".join(f"{r['at'][:16]} {r['kind'] or '-'} {', '.join(r['files'])}" for r in rows)
+            or "No schedule configured"
+        )
 
     @command("publish_now", description="Publish the next item immediately", filters=[owner_only])
     async def publish_now_cmd(self, ctx: Context) -> None:

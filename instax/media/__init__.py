@@ -11,7 +11,7 @@ from instax.media.captions import (
     validate_caption,
 )
 from instax.media.drafts import Draft, DraftStore
-from instax.media.publisher import PublishResult, Publisher, idempotency_key
+from instax.media.publisher import Publisher, PublishResult, idempotency_key
 from instax.media.validation import (
     DEFAULT_LIMITS,
     MediaInfo,

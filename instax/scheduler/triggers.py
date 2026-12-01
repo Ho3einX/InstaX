@@ -145,8 +145,11 @@ class IntervalTrigger(Trigger):
         return nxt
 
     def params(self) -> dict[str, Any]:
-        return {"seconds": self.seconds, "start": self.start.isoformat() if self.start else None,
-                "end": self.end.isoformat() if self.end else None}
+        return {
+            "seconds": self.seconds,
+            "start": self.start.isoformat() if self.start else None,
+            "end": self.end.isoformat() if self.end else None,
+        }
 
 
 @dataclass

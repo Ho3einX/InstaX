@@ -164,8 +164,13 @@ class Publisher:
             raise ex.InstaXError(f"draft {draft_id} is already published (media {draft.media_pk})")
         try:
             result = await self.publish(
-                draft.kind, draft.paths, draft.caption, hashtags=draft.hashtags, location=draft.location,
-                thumbnail=draft.thumbnail, source=source,
+                draft.kind,
+                draft.paths,
+                draft.caption,
+                hashtags=draft.hashtags,
+                location=draft.location,
+                thumbnail=draft.thumbnail,
+                source=source,
             )
         except ex.InstaXError:
             await self.drafts.update(draft_id, status="failed")
@@ -217,15 +222,21 @@ class Publisher:
             if dup is not None:
                 self.log.info("skipping duplicate publish of %s (history %s)", kind, dup["id"])
                 await self._progress("duplicate", kind=kind, key=key, media_pk=dup["media_pk"])
-                media = MediaItem(pk=dup["media_pk"] or "", id=dup["media_pk"] or "", code=dup["media_code"] or "",
-                                  media_type=0, caption=dup["caption"])
+                media = MediaItem(
+                    pk=dup["media_pk"] or "",
+                    id=dup["media_pk"] or "",
+                    code=dup["media_code"] or "",
+                    media_type=0,
+                    caption=dup["caption"],
+                )
                 return PublishResult(kind, media, dup["id"], key, 0, duplicate=True)
 
         warnings: list[str] = []
         if validate:
             await self._progress("validating", kind=kind, paths=paths)
-            reports = await asyncio.to_thread(validate_media, kind, paths if kind == "carousel" else paths[0],
-                                              self.limits)
+            reports = await asyncio.to_thread(
+                validate_media, kind, paths if kind == "carousel" else paths[0], self.limits
+            )
             problems = [f"{r.info.path}: {p}" for r in reports for p in r.problems]
             warnings = [f"{r.info.path}: {w}" for r in reports for w in r.warnings]
             if problems:
@@ -274,8 +285,15 @@ class Publisher:
             "UPDATE publish_history SET status='published', media_pk=?, media_code=?, finished_at=? WHERE id=?",
             (media.pk, media.code, time.time(), history_id),
         )
-        self.audit.record("publish", actor=self.client.profile, target=media.pk, kind=kind, paths=paths,
-                          source=source, dry_run=self.client.dry_run)
+        self.audit.record(
+            "publish",
+            actor=self.client.profile,
+            target=media.pk,
+            kind=kind,
+            paths=paths,
+            source=source,
+            dry_run=self.client.dry_run,
+        )
         await self._progress("published", kind=kind, media_pk=media.pk, code=media.code, history_id=history_id)
         return PublishResult(kind, media, history_id, key, attempt, recovered=recovered, warnings=warnings or None)
 
@@ -285,8 +303,7 @@ class Publisher:
             (f"{type(err).__name__}: {err}", time.time(), history_id),
         )
         self.audit.record("publish_failed", actor=self.client.profile, target=kind, error=str(err))
-        await self._progress("failed", kind=kind, error=str(err), error_type=type(err).__name__,
-                             history_id=history_id)
+        await self._progress("failed", kind=kind, error=str(err), error_type=type(err).__name__, history_id=history_id)
 
     async def _resolve_location(self, location: Any) -> Any:
         if location is None or location == "":

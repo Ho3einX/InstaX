@@ -71,8 +71,9 @@ async def test_login_without_session_or_credentials(tmp_path):
 
 async def test_totp_seed_used(tmp_path):
     fake = FakeInstagrapi()
-    c = InstagramClient(session_file=tmp_path / "s.json", client=fake, min_delay=0,
-                        credentials=Credentials("u", "p", totp_seed="SEED"))
+    c = InstagramClient(
+        session_file=tmp_path / "s.json", client=fake, min_delay=0, credentials=Credentials("u", "p", totp_seed="SEED")
+    )
     await c.login()
     assert fake.calls[-1][2]["verification_code"] is True
 

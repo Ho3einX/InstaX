@@ -108,9 +108,14 @@ class Bot:
         dsn = os.environ.get(sc.storage.dsn_env) if sc.storage.backend == "postgres" else None
         store = create_store(sc.storage.backend, sqlite_path=self.config.resolve(sc.storage.path), dsn=dsn)
         self.scheduler = Scheduler(
-            store, self._resolve_task, timezone=sc.timezone, poll_interval=sc.poll_interval,
-            max_workers=sc.max_workers, misfire_grace=sc.misfire_grace_seconds,
-            lock_timeout=sc.lock_timeout_seconds, emit=self._emit_from_service,
+            store,
+            self._resolve_task,
+            timezone=sc.timezone,
+            poll_interval=sc.poll_interval,
+            max_workers=sc.max_workers,
+            misfire_grace=sc.misfire_grace_seconds,
+            lock_timeout=sc.lock_timeout_seconds,
+            emit=self._emit_from_service,
         )
         self.notifications = NotificationHub([LogNotifier()])
         self.plugins = PluginManager(self)
@@ -143,8 +148,10 @@ class Bot:
                 cmd = self.commands.get(name)
                 await ctx.reply(f"{cmd.name} {cmd.usage}: {cmd.description}" if cmd else f"Unknown command: {name}")
                 return
-            lines = [f"{c.name} {c.usage}".strip() + (f" - {c.description}" if c.description else "")
-                     for c in self.commands.all()]
+            lines = [
+                f"{c.name} {c.usage}".strip() + (f" - {c.description}" if c.description else "")
+                for c in self.commands.all()
+            ]
             await ctx.reply("\n".join(lines))
 
         async def status_cmd(ctx: Context) -> None:
@@ -162,9 +169,12 @@ class Bot:
             if not items:
                 await ctx.reply("Nothing waiting for review.")
                 return
-            await ctx.reply("\n".join(
-                f"{i.id} [{i.kind}] {i.payload.get('username') or i.target}: {i.payload.get('text', '')!r}"
-                for i in items))
+            await ctx.reply(
+                "\n".join(
+                    f"{i.id} [{i.kind}] {i.payload.get('username') or i.target}: {i.payload.get('text', '')!r}"
+                    for i in items
+                )
+            )
 
         async def approve_cmd(ctx: Context, item_id: str, *text: str) -> None:
             """Approve a review item, optionally replacing its text, and execute it."""
@@ -178,9 +188,13 @@ class Bot:
             item = await self.review.reject(item_id, by=ctx.author or ctx.source)
             await ctx.reply(f"{item.id}: {item.status}")
 
-        for name, func, flt in (("help", help_cmd, []), ("status", status_cmd, [owner_only]),
-                                ("review", review_cmd, [owner_only]), ("approve", approve_cmd, [owner_only]),
-                                ("reject", reject_cmd, [owner_only])):
+        for name, func, flt in (
+            ("help", help_cmd, []),
+            ("status", status_cmd, [owner_only]),
+            ("review", review_cmd, [owner_only]),
+            ("approve", approve_cmd, [owner_only]),
+            ("reject", reject_cmd, [owner_only]),
+        ):
             self.commands.add(Command(name=name, callback=func, filters=list(flt), owner="core"))
 
     # ------------------------------------------------------------------ decorators
@@ -192,9 +206,11 @@ class Bot:
         self.events.on(name[3:], func)
         return func
 
-    def listen(self, event: str, *, priority: int = 0, filter: Any = None, once: bool = False,
-               owner: str | None = None) -> Callable[[AsyncFunc], AsyncFunc]:
+    def listen(
+        self, event: str, *, priority: int = 0, filter: Any = None, once: bool = False, owner: str | None = None
+    ) -> Callable[[AsyncFunc], AsyncFunc]:
         """Register a listener for an event name (supports ``prefix.*`` and ``*``)."""
+
         def deco(func: AsyncFunc) -> AsyncFunc:
             self.events.on(event, func, priority=priority, filter=filter, once=once, owner=owner)
             return func
@@ -216,10 +232,18 @@ class Bot:
             filters = [filters]
 
         def deco(func: AsyncFunc) -> AsyncFunc:
-            self.commands.add(Command(
-                name=name or func.__name__, callback=func, aliases=tuple(aliases), description=description,
-                filters=[as_filter(f) for f in (filters or [])], cooldown=cooldown, hidden=hidden, owner=owner,
-            ))
+            self.commands.add(
+                Command(
+                    name=name or func.__name__,
+                    callback=func,
+                    aliases=tuple(aliases),
+                    description=description,
+                    filters=[as_filter(f) for f in (filters or [])],
+                    cooldown=cooldown,
+                    hidden=hidden,
+                    owner=owner,
+                )
+            )
             return func
 
         return deco
@@ -228,17 +252,18 @@ class Bot:
         """Add command middleware: ``async def mw(ctx, call_next)``."""
         return self.middleware.add(mw)
 
-    def task(self, func: TaskFunc | None = None, *, name: str | None = None,
-             owner: str | None = None) -> Any:
+    def task(self, func: TaskFunc | None = None, *, name: str | None = None, owner: str | None = None) -> Any:
         """Register a reusable, named task (used by the scheduler and workflows)."""
+
         def deco(f: TaskFunc) -> TaskFunc:
             self.tasks.register(f, name, owner=owner)
             return f
 
         return deco(func) if func is not None else deco
 
-    def background(self, interval: float, *, name: str | None = None, run_immediately: bool = True,
-                   owner: str | None = None) -> Callable[[TaskFunc], TaskFunc]:
+    def background(
+        self, interval: float, *, name: str | None = None, run_immediately: bool = True, owner: str | None = None
+    ) -> Callable[[TaskFunc], TaskFunc]:
         """Run the function every ``interval`` seconds while the bot is running."""
         if interval <= 0:
             raise ValueError("interval must be positive")
@@ -287,14 +312,22 @@ class Bot:
         if prefix is None:
             prefix = self.config.bot.prefix if source == "dm" else ""
         if source != "dm" and prefix == "" and text.startswith(self.config.bot.prefix):
-            text = text[len(self.config.bot.prefix):]
+            text = text[len(self.config.bot.prefix) :]
         parsed = CommandRegistry.parse(text, prefix)
         if parsed is None:
             return None
         name, args, raw = parsed
         cmd = self.commands.get(name)
-        ctx = Context(bot=self, command_name=name, args=args, raw_args=raw, source=source, message=message,
-                      author=author, output=output)
+        ctx = Context(
+            bot=self,
+            command_name=name,
+            args=args,
+            raw_args=raw,
+            source=source,
+            message=message,
+            author=author,
+            output=output,
+        )
         if cmd is None:
             await self.emit("command_not_found", {"name": name, "source": source, "author": ctx.author})
             if source != "dm":
@@ -353,8 +386,12 @@ class Bot:
         dm = self.config.instagram.dm_polling
         if dm.enabled and self.should_login:
             self._poller = DMPoller(
-                self.client, KeyValueStore(self.db, f"dm:{self.profile}"), self.handle_message,
-                interval=dm.interval, thread_amount=dm.thread_amount, message_amount=dm.message_amount,
+                self.client,
+                KeyValueStore(self.db, f"dm:{self.profile}"),
+                self.handle_message,
+                interval=dm.interval,
+                thread_amount=dm.thread_amount,
+                message_amount=dm.message_amount,
             )
             self._poller_task = asyncio.create_task(self._poller.run(), name="instax-dm-poller")
         for bt in self.background_tasks.values():
@@ -419,13 +456,15 @@ class Bot:
             "dry_run": self.client.dry_run,
             "commands": [c.name for c in self.commands.all(include_hidden=True)],
             "tasks": self.tasks.names(),
-            "background": {n: {"runs": b.runs, "failures": b.failures, "running": b.running}
-                           for n, b in self.background_tasks.items()},
+            "background": {
+                n: {"runs": b.runs, "failures": b.failures, "running": b.running}
+                for n, b in self.background_tasks.items()
+            },
             "client": dict(self.client.stats, cooldown=round(self.client.cooldown_remaining)),
             "dm_polls": self._poller.polls if self._poller else 0,
             "scheduler_running": self.scheduler.running,
             "plugins": sorted(self.plugins.loaded),
-            "algorithms": [a.name for a in self.algorithms.list()],
+            "algorithms": [a.name for a in self.algorithms.all()],
         }
 
     def path(self, *parts: str) -> Path:

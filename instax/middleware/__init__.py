@@ -48,8 +48,13 @@ def logging_middleware() -> Middleware:
         try:
             return await call_next()
         finally:
-            log.info("command %s by %s via %s took %.1fms", ctx.command_name, ctx.author, ctx.source,
-                     (time.perf_counter() - start) * 1000)
+            log.info(
+                "command %s by %s via %s took %.1fms",
+                ctx.command_name,
+                ctx.author,
+                ctx.source,
+                (time.perf_counter() - start) * 1000,
+            )
 
     return mw
 

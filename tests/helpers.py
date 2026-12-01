@@ -24,10 +24,17 @@ def _box(btype: bytes, payload: bytes) -> bytes:
 
 def make_mp4(path: Path, duration: float = 10.0, width: int = 1080, height: int = 1920) -> Path:
     timescale = 1000
-    mvhd = _box(b"mvhd", b"\x00\x00\x00\x00" + struct.pack(">IIII", 0, 0, timescale, int(duration * timescale))
-                + b"\x00" * 80)
-    tkhd_body = (b"\x00\x00\x00\x07" + struct.pack(">IIIII", 0, 0, 1, 0, int(duration * timescale))
-                 + b"\x00" * 8 + b"\x00" * 8 + b"\x00" * 36 + struct.pack(">II", width << 16, height << 16))
+    mvhd = _box(
+        b"mvhd", b"\x00\x00\x00\x00" + struct.pack(">IIII", 0, 0, timescale, int(duration * timescale)) + b"\x00" * 80
+    )
+    tkhd_body = (
+        b"\x00\x00\x00\x07"
+        + struct.pack(">IIIII", 0, 0, 1, 0, int(duration * timescale))
+        + b"\x00" * 8
+        + b"\x00" * 8
+        + b"\x00" * 36
+        + struct.pack(">II", width << 16, height << 16)
+    )
     tkhd = _box(b"tkhd", tkhd_body)
     hdlr = _box(b"hdlr", b"\x00" * 8 + b"vide" + b"\x00" * 12 + b"VideoHandler\x00")
     mdia = _box(b"mdia", hdlr)
@@ -42,8 +49,9 @@ def make_mp4(path: Path, duration: float = 10.0, width: int = 1080, height: int 
 async def make_instagram(tmp_path: Path, fake: FakeInstagrapi | None = None, **client_kw):
     fake = fake or FakeInstagrapi()
     client_kw.setdefault("min_delay", 0.0)
-    client = InstagramClient(session_file=tmp_path / "s.json", credentials=Credentials("fake_account", "pw"),
-                             client=fake, **client_kw)
+    client = InstagramClient(
+        session_file=tmp_path / "s.json", credentials=Credentials("fake_account", "pw"), client=fake, **client_kw
+    )
     db = SQLiteDatabase(tmp_path / "t.db")
     await db.open()
     ig = Instagram(client, db)
@@ -54,8 +62,11 @@ async def make_instagram(tmp_path: Path, fake: FakeInstagrapi | None = None, **c
 def bot_config(tmp_path: Path, **overrides) -> dict:
     cfg = {
         "bot": {"name": "testbot", "data_dir": str(tmp_path / "data"), "owners": ["owner"]},
-        "instagram": {"session_file": str(tmp_path / "data/session.json"), "min_request_delay": 0,
-                      "dm_polling": {"enabled": False}},
+        "instagram": {
+            "session_file": str(tmp_path / "data/session.json"),
+            "min_request_delay": 0,
+            "dm_polling": {"enabled": False},
+        },
         "scheduler": {"storage": {"path": str(tmp_path / "data/jobs.db")}, "poll_interval": 0.05},
         "plugins": {"directory": str(tmp_path / "plugins"), "state_file": str(tmp_path / "data/plugins.json")},
         "logging": {"file": None, "audit_file": str(tmp_path / "logs/audit.jsonl"), "level": "WARNING"},

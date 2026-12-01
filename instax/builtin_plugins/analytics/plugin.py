@@ -40,12 +40,18 @@ class AnalyticsPlugin(Plugin):
         """Store current follower/following/media counts and recent post metrics."""
         stats = await self.instagram.stats()
         medias = await self.instagram.recent_media(self.config.media_amount)
-        snap = {**stats.to_dict(), "posts_sampled": len(medias),
-                "likes_sampled": sum(m.like_count for m in medias),
-                "comments_sampled": sum(m.comment_count for m in medias)}
+        snap = {
+            **stats.to_dict(),
+            "posts_sampled": len(medias),
+            "likes_sampled": sum(m.like_count for m in medias),
+            "comments_sampled": sum(m.comment_count for m in medias),
+        }
         await self.records.add("snapshots", snap, created_at=stats.captured_at)
-        await self.records.add("posts", {"captured_at": stats.captured_at,
-                                         "posts": [m.to_dict() for m in medias]}, created_at=stats.captured_at)
+        await self.records.add(
+            "posts",
+            {"captured_at": stats.captured_at, "posts": [m.to_dict() for m in medias]},
+            created_at=stats.captured_at,
+        )
         await self.storage.set("last_snapshot", snap)
         return snap
 
@@ -60,12 +66,21 @@ class AnalyticsPlugin(Plugin):
         out = []
         for p in rows[0]["posts"]:
             taken = p.get("taken_at")
-            out.append(MediaItem(
-                pk=p["pk"], id=p["id"], code=p["code"], media_type=p["media_type"], product_type=p["product_type"],
-                caption=p["caption"], like_count=p["like_count"], comment_count=p["comment_count"],
-                taken_at=datetime.fromisoformat(taken) if taken else None, play_count=p.get("play_count"),
-                view_count=p.get("view_count"),
-            ))
+            out.append(
+                MediaItem(
+                    pk=p["pk"],
+                    id=p["id"],
+                    code=p["code"],
+                    media_type=p["media_type"],
+                    product_type=p["product_type"],
+                    caption=p["caption"],
+                    like_count=p["like_count"],
+                    comment_count=p["comment_count"],
+                    taken_at=datetime.fromisoformat(taken) if taken else None,
+                    play_count=p.get("play_count"),
+                    view_count=p.get("view_count"),
+                )
+            )
         return out
 
     # ------------------------------------------------------------------ analysis
@@ -73,12 +88,22 @@ class AnalyticsPlugin(Plugin):
         snaps = await self.snapshots(days)
         if not snaps:
             return {"days": days, "points": 0, "series": []}
-        series = [{"date": datetime.fromtimestamp(s["captured_at"], timezone.utc).date().isoformat(),
-                   "followers": s["followers"], "following": s["following"]} for s in snaps]
+        series = [
+            {
+                "date": datetime.fromtimestamp(s["captured_at"], timezone.utc).date().isoformat(),
+                "followers": s["followers"],
+                "following": s["following"],
+            }
+            for s in snaps
+        ]
         first, last = snaps[0]["followers"], snaps[-1]["followers"]
         span_days = max((snaps[-1]["captured_at"] - snaps[0]["captured_at"]) / 86400, 1e-9)
         return {
-            "days": days, "points": len(snaps), "start": first, "end": last, "change": last - first,
+            "days": days,
+            "points": len(snaps),
+            "start": first,
+            "end": last,
+            "change": last - first,
             "change_percent": round((last - first) / first * 100, 2) if first else None,
             "per_day": round((last - first) / span_days, 2) if len(snaps) > 1 else 0.0,
             "series": series,
@@ -94,9 +119,17 @@ class AnalyticsPlugin(Plugin):
         last = await self.storage.get("last_snapshot") or {}
         followers = last.get("followers")
         ranked = sorted(posts, key=lambda m: m.like_count + m.comment_count, reverse=True)[:limit]
-        return [{"url": m.url, "kind": m.kind, "likes": m.like_count, "comments": m.comment_count,
-                 "engagement_rate": round((m.like_count + m.comment_count) / followers * 100, 3) if followers else None,
-                 "taken_at": m.taken_at.isoformat() if m.taken_at else None} for m in ranked]
+        return [
+            {
+                "url": m.url,
+                "kind": m.kind,
+                "likes": m.like_count,
+                "comments": m.comment_count,
+                "engagement_rate": round((m.like_count + m.comment_count) / followers * 100, 3) if followers else None,
+                "taken_at": m.taken_at.isoformat() if m.taken_at else None,
+            }
+            for m in ranked
+        ]
 
     async def hashtags(self) -> list[dict[str, Any]]:
         last = await self.storage.get("last_snapshot") or {}
@@ -125,8 +158,11 @@ class AnalyticsPlugin(Plugin):
         if fmt != "csv":
             raise ValueError("format must be json or csv")
         paths = []
-        for name, rows in (("snapshots", data["snapshots"]), ("posts", data["top_posts"]),
-                           ("hashtags", data["hashtags"])):
+        for name, rows in (
+            ("snapshots", data["snapshots"]),
+            ("posts", data["top_posts"]),
+            ("hashtags", data["hashtags"]),
+        ):
             buf = io.StringIO()
             if rows:
                 writer = csv.DictWriter(buf, fieldnames=list(rows[0].keys()), extrasaction="ignore")
@@ -154,8 +190,9 @@ class AnalyticsPlugin(Plugin):
         if g["points"] < 2:
             await ctx.reply(f"Not enough snapshots yet ({g['points']}). Run 'stats' or wait for the daily snapshot.")
             return
-        await ctx.reply(f"{days}d: {g['start']} -> {g['end']} ({g['change']:+d}, {g['change_percent']}%), "
-                        f"{g['per_day']}/day")
+        await ctx.reply(
+            f"{days}d: {g['start']} -> {g['end']} ({g['change']:+d}, {g['change_percent']}%), {g['per_day']}/day"
+        )
 
     @command("export", description="Export analytics as json or csv")
     async def export_cmd(self, ctx: Context, fmt: str = "json") -> None:

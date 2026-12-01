@@ -130,12 +130,21 @@ class EventBus:
             raise
         except Exception as exc:
             self.log.exception(
-                "listener %s for %r failed", getattr(listener.handler, "__qualname__", listener.handler),
-                event.name, extra={"owner": listener.owner},
+                "listener %s for %r failed",
+                getattr(listener.handler, "__qualname__", listener.handler),
+                event.name,
+                extra={"owner": listener.owner},
             )
             if event.name != "error":
-                await self.emit("error", {"event": event.name, "error": exc, "owner": listener.owner,
-                                          "handler": getattr(listener.handler, "__qualname__", "?")})
+                await self.emit(
+                    "error",
+                    {
+                        "event": event.name,
+                        "error": exc,
+                        "owner": listener.owner,
+                        "handler": getattr(listener.handler, "__qualname__", "?"),
+                    },
+                )
             return exc
 
     async def emit(self, name: str, data: Any = None, *, source: str | None = None) -> list[Any]:
@@ -174,8 +183,9 @@ class EventBus:
                 fut.set_result(event.data)
                 self._waiters.remove(waiter)
 
-    async def wait_for(self, name: str, check: Callable[[Any], bool] | None = None,
-                       timeout: float | None = None) -> Any:
+    async def wait_for(
+        self, name: str, check: Callable[[Any], bool] | None = None, timeout: float | None = None
+    ) -> Any:
         fut: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._waiters.append((name, check, fut))
         return await asyncio.wait_for(fut, timeout)

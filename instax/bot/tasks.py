@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -30,8 +31,15 @@ class TaskRegistry:
         self.bot = bot
         self._tasks: dict[str, TaskSpec] = {}
 
-    def register(self, func: TaskFunc, name: str | None = None, *, owner: str | None = None,
-                 description: str = "", replace: bool = False) -> TaskSpec:
+    def register(
+        self,
+        func: TaskFunc,
+        name: str | None = None,
+        *,
+        owner: str | None = None,
+        description: str = "",
+        replace: bool = False,
+    ) -> TaskSpec:
         if not inspect.iscoroutinefunction(func):
             raise TypeError(f"task {getattr(func, '__qualname__', func)!r} must be async")
         tname = name or func.__name__
@@ -126,7 +134,5 @@ class BackgroundTask:
     async def cancel(self) -> None:
         if self._task is not None and not self._task.done():
             self._task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._task
-            except (asyncio.CancelledError, Exception):
-                pass

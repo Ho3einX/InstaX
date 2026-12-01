@@ -64,11 +64,18 @@ def listen(event: str, *, priority: int = 0) -> Callable[[Callable[..., Any]], C
     return _mark("listen", event=event, priority=priority)
 
 
-def command(name: str, *, aliases: tuple[str, ...] = (), description: str = "",
-            filters: list[Any] | None = None, cooldown: float = 0.0) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+def command(
+    name: str,
+    *,
+    aliases: tuple[str, ...] = (),
+    description: str = "",
+    filters: list[Any] | None = None,
+    cooldown: float = 0.0,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a plugin method as a command (needs the ``commands`` permission)."""
-    return _mark("command", name=name, aliases=aliases, description=description, filters=filters or [],
-                 cooldown=cooldown)
+    return _mark(
+        "command", name=name, aliases=aliases, description=description, filters=filters or [], cooldown=cooldown
+    )
 
 
 def task(name: str | None = None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -205,8 +212,11 @@ class Plugin:
     @property
     def review(self) -> ReviewView:
         """Submit and read review items. Plugins can never approve or reject: only the user can."""
-        if not (self.context.has(Permission.REVIEW_READ) or self.context.has(Permission.COMMENTS_REPLY)
-                or self.context.has(Permission.DIRECT_REPLY)):
+        if not (
+            self.context.has(Permission.REVIEW_READ)
+            or self.context.has(Permission.COMMENTS_REPLY)
+            or self.context.has(Permission.DIRECT_REPLY)
+        ):
             raise PluginPermissionError(f"plugin {self.name!r} cannot access the review queue")
         return ReviewView(self.context._review, self.name)
 
@@ -246,11 +256,13 @@ class Plugin:
         self.context.require(Permission.SCHEDULER)
         kwargs.setdefault("owner", self.name)
         method = getattr(self.context._scheduler, kind, None)
-        if method is None or kind.startswith("_") or kind not in (
-            "daily", "weekly", "monthly", "cron", "every", "once", "jalali_monthly", "jalali_once"
+        if (
+            method is None
+            or kind.startswith("_")
+            or kind not in ("daily", "weekly", "monthly", "cron", "every", "once", "jalali_monthly", "jalali_once")
         ):
             raise PluginPermissionError(f"unknown schedule kind {kind!r}")
-        return method(*args, **kwargs)  # type: ignore[no-any-return]
+        return method(*args, **kwargs)
 
     def http(self, **kwargs: Any) -> Any:
         """An ``httpx.AsyncClient`` (``network`` permission). Use as ``async with self.http() as c``."""

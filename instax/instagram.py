@@ -15,7 +15,7 @@ from instax.client.adapter import InstagramClient
 from instax.comments import CommentService
 from instax.logging import AuditLog
 from instax.media.drafts import DraftStore
-from instax.media.publisher import PublishResult, Publisher
+from instax.media.publisher import Publisher, PublishResult
 from instax.media.validation import DEFAULT_LIMITS, MediaLimits
 from instax.messaging import DirectService
 from instax.models import CommentItem, DirectMessageItem, DirectThreadItem, MediaItem, Profile, UserSummary

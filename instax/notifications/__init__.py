@@ -41,9 +41,15 @@ class TelegramNotifier:
     name = "telegram"
     API = "https://api.telegram.org"
 
-    def __init__(self, chat_id: str | int, *, token_env: str = "INSTAX_TELEGRAM_TOKEN",
-                 transport: httpx.AsyncBaseTransport | None = None, timeout: float = 15.0,
-                 min_level: str = "info") -> None:
+    def __init__(
+        self,
+        chat_id: str | int,
+        *,
+        token_env: str = "INSTAX_TELEGRAM_TOKEN",  # noqa: S107
+        transport: httpx.AsyncBaseTransport | None = None,
+        timeout: float = 15.0,
+        min_level: str = "info",
+    ) -> None:
         self.chat_id = str(chat_id)
         self.token_env = token_env
         self.transport = transport
@@ -56,8 +62,10 @@ class TelegramNotifier:
         token = _env(self.token_env, "Telegram")
         text = f"[{_LEVEL_TAGS.get(level, level.upper())}] {title}\n{message}"[:4096]
         async with httpx.AsyncClient(transport=self.transport, timeout=self.timeout) as client:
-            resp = await client.post(f"{self.API}/bot{token}/sendMessage",
-                                     json={"chat_id": self.chat_id, "text": text, "disable_web_page_preview": True})
+            resp = await client.post(
+                f"{self.API}/bot{token}/sendMessage",
+                json={"chat_id": self.chat_id, "text": text, "disable_web_page_preview": True},
+            )
         if resp.status_code != 200 or not resp.json().get("ok", False):
             # never include the token in errors
             raise NotificationError(f"Telegram API error {resp.status_code}: {resp.text[:200]}")
@@ -68,9 +76,16 @@ class WebhookNotifier:
 
     name = "webhook"
 
-    def __init__(self, *, url_env: str | None = "INSTAX_WEBHOOK_URL", url: str | None = None,
-                 headers_env: str | None = None, transport: httpx.AsyncBaseTransport | None = None,
-                 timeout: float = 15.0, min_level: str = "info") -> None:
+    def __init__(
+        self,
+        *,
+        url_env: str | None = "INSTAX_WEBHOOK_URL",
+        url: str | None = None,
+        headers_env: str | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+        timeout: float = 15.0,
+        min_level: str = "info",
+    ) -> None:
         self.url_env = url_env
         self.url = url
         self.headers_env = headers_env
@@ -162,12 +177,22 @@ def build_notifiers(config: dict[str, Any]) -> list[Notifier]:
     out: list[Notifier] = []
     tg = config.get("telegram") or {}
     if tg.get("enabled"):
-        out.append(TelegramNotifier(tg["chat_id"], token_env=tg.get("token_env", "INSTAX_TELEGRAM_TOKEN"),
-                                    min_level=tg.get("min_level", "info")))
+        out.append(
+            TelegramNotifier(
+                tg["chat_id"],
+                token_env=tg.get("token_env", "INSTAX_TELEGRAM_TOKEN"),
+                min_level=tg.get("min_level", "info"),
+            )
+        )
     wh = config.get("webhook") or {}
     if wh.get("enabled"):
-        out.append(WebhookNotifier(url_env=wh.get("url_env", "INSTAX_WEBHOOK_URL"),
-                                   headers_env=wh.get("headers_env"), min_level=wh.get("min_level", "info")))
+        out.append(
+            WebhookNotifier(
+                url_env=wh.get("url_env", "INSTAX_WEBHOOK_URL"),
+                headers_env=wh.get("headers_env"),
+                min_level=wh.get("min_level", "info"),
+            )
+        )
     dk = config.get("desktop") or {}
     if dk.get("enabled"):
         out.append(DesktopNotifier(min_level=dk.get("min_level", "warning")))
