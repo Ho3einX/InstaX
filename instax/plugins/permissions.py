@@ -72,6 +72,7 @@ FACADE_METHODS: dict[str, Permission] = {
     "set_biography": Permission.ACCOUNT_WRITE,
     "change_profile_picture": Permission.ACCOUNT_WRITE,
     "recent_media": Permission.MEDIA_READ,
+    "get_recent_media": Permission.MEDIA_READ,
     "publish_history": Permission.MEDIA_READ,
     "publish_photo": Permission.MEDIA_PUBLISH,
     "publish_video": Permission.MEDIA_PUBLISH,

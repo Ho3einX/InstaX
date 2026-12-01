@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import inspect
 import json
 import os
 import socket
@@ -54,6 +55,7 @@ from instax.utils import new_id
 from instax.utils.retry import RetryPolicy
 
 TaskResolver = Callable[[str], Callable[..., Awaitable[Any]]]
+TaskRef = str | Callable[..., Any]
 EmitFn = Callable[[str, dict[str, Any]], Any]
 MISFIRE_POLICIES = ("run_once", "skip", "run_all")
 
@@ -101,6 +103,7 @@ class Scheduler:
         self.owner = f"{self.node}:{os.getpid()}:{new_id()}"
         self.log = get_logger("scheduler")
         self._declared: dict[str, Job] = {}
+        self._callables: dict[str, tuple[Callable[..., Any], str | None]] = {}
         self._running: dict[str, asyncio.Task[Any]] = {}
         self._sem = asyncio.Semaphore(max_workers)
         self._stop = asyncio.Event()
@@ -109,38 +112,111 @@ class Scheduler:
         self._bg: set[asyncio.Future[Any]] = set()
         self._ready = False
 
-    # ------------------------------------------------------------------ declaration helpers (sync)
-    def daily(self, time: str, task: str, **kw: Any) -> Job:
-        return self.declare(task, DailyTrigger(time, kw.pop("tz", self.timezone)), **kw)
+    # ------------------------------------------------------------------ task references
+    def task_name(self, task: TaskRef) -> str:
+        """Return the stored name for ``task`` (a registered task name or a callable).
 
-    def weekly(self, days: list[str] | str, time: str, task: str, **kw: Any) -> Job:
+        A callable is remembered under a stable name so the persisted job can find it again after a
+        restart, as long as the code declares the job again at startup (which it does for jobs declared
+        in ``on_load``/at import time). Plugin methods are named ``<plugin>.<method>``, other functions
+        ``<module>.<qualname>``; pass ``name=`` on the callable via :func:`task_name` to override.
+        """
+        if isinstance(task, str):
+            if not task:
+                raise SchedulerError("task name must not be empty")
+            return task
+        if not callable(task):
+            raise SchedulerError(f"task must be a task name or a callable, got {type(task).__name__}")
+        explicit = getattr(task, "__instax_task_name__", None)
+        if explicit:
+            return str(explicit)
+        func = getattr(task, "__func__", task)
+        owner_obj = getattr(task, "__self__", None)
+        fname = getattr(func, "__name__", None) or type(task).__name__
+        plugin_name = getattr(owner_obj, "name", None) if owner_obj is not None else None
+        if isinstance(plugin_name, str) and plugin_name and hasattr(owner_obj, "context"):
+            return f"{plugin_name}.{fname}"
+        qual = getattr(func, "__qualname__", fname)
+        if "<lambda>" in qual or "<locals>" in qual:
+            self.log.warning(
+                "task %s is a lambda/closure; its job only works while the code that declares it runs", qual
+            )
+        return f"{getattr(func, '__module__', 'task')}.{qual}"
+
+    def register_callable(self, task: Callable[..., Any], name: str | None = None, *, owner: str | None = None) -> str:
+        """Make ``task`` resolvable by name for this scheduler (used for ``task=<callable>``)."""
+        tname = name or self.task_name(task)
+        self._callables[tname] = (task, owner)
+        return tname
+
+    def unregister_callables(self, owner: str) -> int:
+        """Forget every callable registered by ``owner`` (e.g. when a plugin is unloaded)."""
+        names = [n for n, (_f, o) in self._callables.items() if o == owner]
+        for n in names:
+            del self._callables[n]
+        return len(names)
+
+    def _ref(self, task: TaskRef, kw: dict[str, Any]) -> str:
+        if isinstance(task, str):
+            return self.task_name(task)
+        return self.register_callable(task, owner=kw.get("owner"))
+
+    def resolve(self, name: str) -> Callable[..., Awaitable[Any]]:
+        """Return an awaitable-producing callable for a stored task name."""
+        entry = self._callables.get(name)
+        if entry is not None:
+            func = entry[0]
+            if inspect.iscoroutinefunction(func) or inspect.iscoroutinefunction(type(func).__call__):
+                return func
+
+            async def run_sync(**kwargs: Any) -> Any:
+                # plain functions run in a worker thread so they never block the event loop
+                return await asyncio.to_thread(func, **kwargs)
+
+            return run_sync
+        return self.resolver(name)
+
+    # ------------------------------------------------------------------ declaration helpers (sync)
+    def daily(self, time: str, task: TaskRef, **kw: Any) -> Job:
+        return self.declare(self._ref(task, kw), DailyTrigger(time, kw.pop("tz", self.timezone)), **kw)
+
+    def weekly(self, days: list[str] | str, time: str, task: TaskRef, **kw: Any) -> Job:
         return self.declare(
-            task, WeeklyTrigger(days if isinstance(days, list) else [days], time, kw.pop("tz", self.timezone)), **kw
+            self._ref(task, kw),
+            WeeklyTrigger(days if isinstance(days, list) else [days], time, kw.pop("tz", self.timezone)),
+            **kw,
         )
 
-    def monthly(self, day: int, time: str, task: str, **kw: Any) -> Job:
-        return self.declare(task, MonthlyTrigger(day, time, kw.pop("tz", self.timezone)), **kw)
+    def monthly(self, day: int, time: str, task: TaskRef, **kw: Any) -> Job:
+        return self.declare(self._ref(task, kw), MonthlyTrigger(day, time, kw.pop("tz", self.timezone)), **kw)
 
-    def cron(self, expr: str, task: str, **kw: Any) -> Job:
-        return self.declare(task, CronTrigger(expr, kw.pop("tz", self.timezone)), **kw)
+    def cron(self, expr: str, task: TaskRef, **kw: Any) -> Job:
+        return self.declare(self._ref(task, kw), CronTrigger(expr, kw.pop("tz", self.timezone)), **kw)
 
-    def every(self, seconds: float, task: str, **kw: Any) -> Job:
-        return self.declare(task, IntervalTrigger(seconds), **kw)
+    def every(self, seconds: float, task: TaskRef, **kw: Any) -> Job:
+        """Recurring job every ``seconds`` seconds."""
+        return self.declare(self._ref(task, kw), IntervalTrigger(seconds), **kw)
 
-    def once(self, at: datetime | str, task: str, **kw: Any) -> Job:
+    recurring = every
+
+    def once(self, at: datetime | str, task: TaskRef, **kw: Any) -> Job:
         if isinstance(at, str):
             at = datetime.fromisoformat(at)
         if at.tzinfo is None:
             from zoneinfo import ZoneInfo
 
             at = at.replace(tzinfo=ZoneInfo(kw.pop("tz", self.timezone)))
-        return self.declare(task, OnceTrigger(at), **kw)
+        else:
+            kw.pop("tz", None)
+        return self.declare(self._ref(task, kw), OnceTrigger(at), **kw)
 
-    def jalali_monthly(self, day: int, time: str, task: str, **kw: Any) -> Job:
-        return self.declare(task, JalaliMonthlyTrigger(day, time, kw.pop("tz", "Asia/Tehran")), **kw)
+    def jalali_monthly(self, day: int, time: str, task: TaskRef, **kw: Any) -> Job:
+        return self.declare(self._ref(task, kw), JalaliMonthlyTrigger(day, time, kw.pop("tz", "Asia/Tehran")), **kw)
 
-    def jalali_once(self, date: str, task: str, **kw: Any) -> Job:
-        return self.declare(task, OnceTrigger(jalali_to_datetime(date, kw.pop("tz", "Asia/Tehran"))), **kw)
+    def jalali_once(self, date: str, task: TaskRef, **kw: Any) -> Job:
+        return self.declare(
+            self._ref(task, kw), OnceTrigger(jalali_to_datetime(date, kw.pop("tz", "Asia/Tehran"))), **kw
+        )
 
     def build_job(
         self,
@@ -200,8 +276,8 @@ class Scheduler:
             fut.add_done_callback(self._bg.discard)
         return job
 
-    async def add_job(self, task: str, trigger: Trigger, **kw: Any) -> Job:
-        job = self.build_job(task, trigger, **kw)
+    async def add_job(self, task: TaskRef, trigger: Trigger, **kw: Any) -> Job:
+        job = self.build_job(self._ref(task, kw), trigger, **kw)
         await self._persist_declared(job)
         self._wake.set()
         return job
@@ -379,7 +455,7 @@ class Scheduler:
             result: Any = None
             try:
                 try:
-                    func = self.resolver(job.task)
+                    func = self.resolve(job.task)
                 except Exception as exc:
                     raise TaskNotRegisteredError(f"task {job.task!r} is not registered") from exc
                 coro = func(**job.kwargs)

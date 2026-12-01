@@ -60,6 +60,7 @@ Or keep the password in the OS keyring (requires the `keyring` extra):
 
 ```python
 from instax.client import store_in_keyring
+
 store_in_keyring("your_username", "your password")
 ```
 

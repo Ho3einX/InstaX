@@ -106,7 +106,9 @@ class Bot:
         """Create the scheduler, plugin manager and algorithm engine for this bot."""
         sc = self.config.scheduler
         dsn = os.environ.get(sc.storage.dsn_env) if sc.storage.backend == "postgres" else None
-        store = create_store(sc.storage.backend, sqlite_path=self.config.resolve(sc.storage.path), dsn=dsn)
+        store = create_store(
+            sc.storage.backend, sqlite_path=self.config.profile_path(sc.storage.path, self.profile), dsn=dsn
+        )
         self.scheduler = Scheduler(
             store,
             self._resolve_task,
@@ -126,7 +128,10 @@ class Bot:
 
     async def _start_subsystems(self) -> None:
         """Start the subsystems after login."""
-        await self.plugins.load_enabled()
+        if self.config.plugins.auto_load:
+            await self.plugins.load_enabled()
+        else:
+            self.log.info("plugins.auto_load is off: enabled plugins load only when enable() is called")
         self.algorithms.attach(self.events)
         if self.config.scheduler.enabled:
             await self.scheduler.start()
@@ -252,11 +257,27 @@ class Bot:
         """Add command middleware: ``async def mw(ctx, call_next)``."""
         return self.middleware.add(mw)
 
-    def task(self, func: TaskFunc | None = None, *, name: str | None = None, owner: str | None = None) -> Any:
-        """Register a reusable, named task (used by the scheduler and workflows)."""
+    def task(
+        self,
+        func: TaskFunc | None = None,
+        *,
+        name: str | None = None,
+        owner: str | None = None,
+        every: float | None = None,
+        run_immediately: bool = True,
+    ) -> Any:
+        """Register a reusable, named task (used by the scheduler, workflows and ``bot.run_task``).
+
+        ``@bot.task(every=300)`` additionally runs it as a background task every 300 seconds
+        while the bot is running (the same as ``@bot.background(300)``).
+        """
 
         def deco(f: TaskFunc) -> TaskFunc:
-            self.tasks.register(f, name, owner=owner)
+            spec = self.tasks.register(f, name, owner=owner)
+            if every is not None:
+                self.background(every, name=spec.name, run_immediately=run_immediately, owner=owner)(
+                    functools.partial(self.tasks.run, spec.name) if spec.wants_bot else f
+                )
             return f
 
         return deco(func) if func is not None else deco
@@ -281,6 +302,10 @@ class Bot:
             return func
 
         return deco
+
+    async def run_task(self, name: str, **kwargs: Any) -> Any:
+        """Run a registered task by name now (reusable automation function)."""
+        return await self.tasks.run(name, **kwargs)
 
     # ------------------------------------------------------------------ events
     async def emit(self, name: str, data: Any = None) -> list[Any]:

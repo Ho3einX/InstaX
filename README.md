@@ -10,18 +10,22 @@ from instax import Bot
 
 bot = Bot()  # reads ./instax.yaml
 
+
 @bot.event
 async def on_ready():
     print("ready")
+
 
 @bot.command("profile")
 async def profile(ctx):
     user = await ctx.instagram.account_info()
     await ctx.reply(f"@{user.username}: {user.full_name}")
 
+
 @bot.task
 async def publish_daily_post():
     await bot.instagram.publish_photo(path="media/daily.jpg", caption="Daily post")
+
 
 bot.scheduler.daily(time="18:00", task="publish_daily_post")
 bot.run()

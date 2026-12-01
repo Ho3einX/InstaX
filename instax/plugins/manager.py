@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import hashlib
 import importlib
 import importlib.util
 import inspect
@@ -86,10 +87,12 @@ class PluginManager:
         cfg = bot.config.plugins
         self.config = cfg
         self.directory = bot.config.resolve(cfg.directory)
-        self.state_path = bot.config.resolve(cfg.state_file)
+        self.state_path = bot.config.profile_path(cfg.state_file, bot.profile)
         self.builtin_dir = Path(importlib.import_module("instax.builtin_plugins").__file__ or "").parent
         self.log = get_logger("plugins")
         self.loaded: dict[str, Plugin] = {}
+        # Plugins defined in the user's own code and registered with ``register()`` (no plugin.json).
+        self.inline: dict[str, type[Plugin]] = {}
         self.load_errors: dict[str, str] = {}
         self._lock = asyncio.Lock()
         self.state = self._read_state()
@@ -118,15 +121,36 @@ class PluginManager:
     def is_builtin(self, name: str) -> bool:
         return (self.builtin_dir / name / MANIFEST_NAME).exists()
 
+    def is_inline(self, name: str) -> bool:
+        return name in self.inline
+
     def plugin_path(self, name: str) -> Path:
         if self.is_builtin(name) and self.state["installed"].get(name, {}).get("source", "builtin") == "builtin":
             return self.builtin_dir / name
         return self.directory / name
 
     def known(self) -> list[str]:
-        return sorted(set(self.builtin_names()) | set(self.state["installed"]))
+        return sorted(set(self.builtin_names()) | set(self.state["installed"]) | set(self.inline))
+
+    @staticmethod
+    def manifest_from_class(cls: type[Plugin]) -> PluginManifest:
+        """Build a manifest from a Plugin subclass's class attributes (for plugins registered in code)."""
+        try:
+            return PluginManifest(
+                name=cls.name,
+                version=cls.version,
+                description=cls.description,
+                author=cls.author,
+                entry=f"inline:{cls.__name__}",
+                dependencies=dict(cls.dependencies),
+                permissions=list(cls.permissions),
+            )
+        except ValidationError as exc:
+            raise PluginManifestError(f"plugin class {cls.__qualname__} has invalid metadata: {exc}") from exc
 
     def manifest(self, name: str) -> PluginManifest:
+        if name in self.inline:
+            return self.manifest_from_class(self.inline[name])
         path = self.plugin_path(name)
         if not (path / MANIFEST_NAME).exists():
             raise PluginNotFoundError(f"plugin {name!r} is not installed")
@@ -136,7 +160,17 @@ class PluginManager:
         return m
 
     def is_installed(self, name: str) -> bool:
-        return self.is_builtin(name) or name in self.state["installed"]
+        return self.is_builtin(name) or name in self.state["installed"] or name in self.inline
+
+    def _digest(self, name: str) -> str:
+        if name in self.inline:
+            cls = self.inline[name]
+            try:
+                source = inspect.getsource(cls)
+            except (OSError, TypeError):
+                source = f"{cls.__module__}.{cls.__qualname__}"
+            return "inline:" + hashlib.sha256(source.encode("utf-8")).hexdigest()
+        return directory_digest(self.plugin_path(name))
 
     def is_approved(self, name: str) -> bool:
         if self.is_builtin(name) and self.config.trust_builtin and name not in self.state["installed"]:
@@ -150,8 +184,8 @@ class PluginManager:
             return False
         if approval.get("version") != m.version or sorted(approval.get("permissions", [])) != sorted(m.permissions):
             return False
-        if not self.is_builtin(name) or name in self.state["installed"]:
-            return approval.get("digest") == directory_digest(self.plugin_path(name))
+        if name in self.inline or not self.is_builtin(name) or name in self.state["installed"]:
+            return bool(approval.get("digest") == self._digest(name))
         return True
 
     def granted_permissions(self, name: str) -> set[str]:
@@ -166,8 +200,8 @@ class PluginManager:
             name=name,
             version=m.version,
             description=m.description,
-            source=inst.get("source", "builtin" if self.is_builtin(name) else "?"),
-            path=str(self.plugin_path(name)),
+            source=inst.get("source", "inline" if name in self.inline else "builtin" if self.is_builtin(name) else "?"),
+            path="<code>" if name in self.inline else str(self.plugin_path(name)),
             builtin=self.is_builtin(name),
             installed=self.is_installed(name),
             enabled=name in self.state["enabled"],
@@ -193,6 +227,35 @@ class PluginManager:
         return [(p, DESCRIPTIONS.get(p, "")) for p in perms]
 
     # ------------------------------------------------------------------ install / approve / remove
+    def register(
+        self, cls: type[Plugin], *, approve: bool = False, enable: bool = False, by: str = "code"
+    ) -> PluginManifest:
+        """Register a Plugin subclass defined in your own code (no plugin.json needed).
+
+        Metadata comes from the class (``name``, ``version``, ``permissions``, ``dependencies``).
+        Like any plugin it is not loaded until its permissions are approved: pass ``approve=True``
+        (you are approving the permissions it declares) or call ``approve()`` later. ``enable=True``
+        also marks it enabled for this run so it loads when the bot starts.
+        """
+        if not (inspect.isclass(cls) and issubclass(cls, Plugin)):
+            raise PluginManifestError(f"{cls!r} is not a Plugin subclass")
+        manifest = self.manifest_from_class(cls)
+        if self.is_builtin(manifest.name) or manifest.name in self.state["installed"]:
+            raise PluginError(f"a plugin named {manifest.name!r} is already installed")
+        self.inline[manifest.name] = cls
+        self.bot.audit.record(
+            "plugin_registered",
+            actor=by,
+            target=manifest.name,
+            version=manifest.version,
+            permissions=manifest.permissions,
+        )
+        if approve:
+            self._record_approval(manifest, by)
+        if enable and manifest.name not in self.state["enabled"]:
+            self.state["enabled"].append(manifest.name)
+        return manifest
+
     async def install(self, source: str, *, approve: bool = False, by: str = "user") -> PluginManifest:
         """Install from a built-in name, a local directory, a Git URL, or ``pypi:<requirement>``.
 
@@ -322,19 +385,22 @@ class PluginManager:
         """Record the user's approval of the plugin's declared permissions."""
         m = self.manifest(name)
         self._check_compat(m)
-        if m.python_requires and install_requirements and not self.is_builtin(name):
+        if m.python_requires and install_requirements and not self.is_builtin(name) and name not in self.inline:
             await self._run(
                 sys.executable, "-m", "pip", "install", "--disable-pip-version-check", *m.python_requires, timeout=600
             )
-        self.state["approvals"][name] = {
+        self._record_approval(m, by)
+
+    def _record_approval(self, m: PluginManifest, by: str) -> None:
+        self.state["approvals"][m.name] = {
             "version": m.version,
             "permissions": list(m.permissions),
             "approved_at": time.time(),
             "approved_by": by,
-            "digest": directory_digest(self.plugin_path(name)),
+            "digest": self._digest(m.name),
         }
         self._save()
-        self.bot.audit.record("plugin_approved", actor=by, target=name, version=m.version, permissions=m.permissions)
+        self.bot.audit.record("plugin_approved", actor=by, target=m.name, version=m.version, permissions=m.permissions)
 
     async def revoke(self, name: str, *, by: str = "user") -> None:
         await self.disable(name, by=by, force=True)
@@ -349,6 +415,7 @@ class PluginManager:
         if name in self.state["installed"]:
             shutil.rmtree(self.directory / name, ignore_errors=True)
             self.state["installed"].pop(name, None)
+        self.inline.pop(name, None)
         self.state["approvals"].pop(name, None)
         self.state["config"].pop(name, None)
         self._save()
@@ -356,6 +423,8 @@ class PluginManager:
 
     async def update(self, name: str, *, by: str = "user") -> PluginManifest:
         """Re-fetch a plugin from its original source. Changed permissions require a new approval."""
+        if name in self.inline:
+            raise PluginError(f"{name!r} is defined in your code; edit the code and call reload()")
         inst = self.state["installed"].get(name)
         if inst is None:
             raise PluginError(f"{name!r} is built-in; it is updated together with InstaX")
@@ -492,6 +561,8 @@ class PluginManager:
     def _import_class(self, name: str, manifest: PluginManifest) -> type[Plugin]:
         if not self.is_approved(name):
             raise PluginApprovalRequired(f"plugin {name!r} is not approved; refusing to import its code")
+        if name in self.inline:
+            return self.inline[name]
         module_part, _, attr = manifest.entry.partition(":")
         try:
             if self.plugin_path(name) == self.builtin_dir / name:
@@ -697,6 +768,7 @@ class PluginManager:
         bot.events.remove_owner(name)
         bot.commands.remove_owner(name)
         bot.tasks.remove_owner(name)
+        bot.scheduler.unregister_callables(name)
         for bname in [n for n, b in bot.background_tasks.items() if b.owner == name]:
             await bot.background_tasks.pop(bname).cancel()
         await bot.emit("plugin.unloaded", {"name": name})

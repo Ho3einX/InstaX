@@ -71,8 +71,8 @@ instax run help --offline
 
 ```python
 @bot.task
-async def publish_daily_post():
-    ...
+async def publish_daily_post(): ...
+
 
 bot.scheduler.daily(time="18:00", task="publish_daily_post")
 ```

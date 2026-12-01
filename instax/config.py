@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from instax.exceptions import ConfigError
 
@@ -75,8 +75,23 @@ class InstagramConfig(_Model):
         raise ConfigError(f"Unknown account profile {name!r}. Known: {sorted(self.accounts) or [self.profile]}")
 
 
+def _check_timezone(value: str | None) -> str | None:
+    if value is None:
+        return None
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError(f"unknown timezone {value!r}") from exc
+    return value
+
+
 class BotConfig(_Model):
     name: str = "instax-bot"
+    timezone: str | None = Field(
+        None, description="Default IANA timezone of the bot; used by the scheduler unless scheduler.timezone is set."
+    )
     prefix: str = "!"
     data_dir: str = "data"
     workers: int = Field(4, ge=1, le=64)
@@ -84,6 +99,11 @@ class BotConfig(_Model):
     owners: list[str] = Field(default_factory=list, description="Usernames allowed to run DM commands.")
     case_insensitive: bool = True
     shutdown_timeout: float = Field(20.0, gt=0)
+
+    @field_validator("timezone")
+    @classmethod
+    def _valid_tz(cls, value: str | None) -> str | None:
+        return _check_timezone(value)
 
 
 class StorageConfig(_Model):
@@ -101,22 +121,27 @@ class SchedulerConfig(_Model):
     lock_timeout_seconds: float = Field(3600.0, ge=10)
     storage: StorageConfig = Field(default_factory=StorageConfig)
 
+    @field_validator("storage", mode="before")
+    @classmethod
+    def _storage_shorthand(cls, value: Any) -> Any:
+        """Allow ``storage: sqlite`` / ``storage: postgres`` as a shorthand for ``storage: {backend: ...}``."""
+        if isinstance(value, str):
+            return {"backend": value}
+        return value
+
     @field_validator("timezone")
     @classmethod
     def _valid_tz(cls, value: str) -> str:
-        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-        try:
-            ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError(f"unknown timezone {value!r}") from exc
-        return value
+        return _check_timezone(value) or "UTC"
 
 
 class PluginsConfig(_Model):
     directory: str = "plugins"
     state_file: str = "data/plugins.json"
     enabled: list[str] = Field(default_factory=list)
+    auto_load: bool = Field(
+        True, description="Load enabled (and approved) plugins when the bot starts. False: load only on enable()."
+    )
     trust_builtin: bool = Field(True, description="Built-in plugins ship with InstaX and are pre-approved.")
     config: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
@@ -137,10 +162,34 @@ class InstaXConfig(_Model):
 
     base_dir: Path = Field(default_factory=Path.cwd, exclude=True)
 
+    @model_validator(mode="after")
+    def _inherit_timezone(self) -> InstaXConfig:
+        # bot.timezone is the default for the scheduler unless scheduler.timezone was given explicitly.
+        if self.bot.timezone and "timezone" not in self.scheduler.model_fields_set:
+            self.scheduler.timezone = self.bot.timezone
+        return self
+
+    @property
+    def timezone(self) -> str:
+        """The effective timezone (scheduler.timezone, which defaults to bot.timezone, then UTC)."""
+        return self.scheduler.timezone
+
     def resolve(self, path: str | os.PathLike[str]) -> Path:
         """Resolve a config path relative to the directory of the config file."""
         p = Path(path).expanduser()
         return p if p.is_absolute() else (self.base_dir / p)
+
+    def profile_path(self, path: str | os.PathLike[str], profile: str | None = None) -> Path:
+        """Resolve a shared state path for one account profile.
+
+        The default profile uses the path as configured. Other profiles get the profile name
+        inserted before the suffix (``data/instax.db`` -> ``data/instax.brand.db``) so several
+        bots in one process never share a job store or plugin state file.
+        """
+        resolved = self.resolve(path)
+        if not profile or profile == self.instagram.profile:
+            return resolved
+        return resolved.with_name(f"{resolved.stem}.{profile}{resolved.suffix}")
 
     def to_yaml(self) -> str:
         data = self.model_dump(mode="json", exclude={"base_dir"})

@@ -88,6 +88,10 @@ class Instagram:
     async def recent_media(self, amount: int = 12) -> list[MediaItem]:
         return await self.account.recent_media(amount)
 
+    async def get_recent_media(self, amount: int = 12) -> list[MediaItem]:
+        """Your most recent posts (``MediaItem`` with ``.id``, ``.like_count``, ``.comment_count`` ...)."""
+        return await self.account.recent_media(amount)
+
     async def edit_profile(self, **fields: Any) -> Profile:
         return await self.account.edit_profile(**fields)
 

@@ -87,6 +87,35 @@ class AlgorithmMetrics:
         return {**asdict(self), "avg_ms": self.avg_ms}
 
 
+# Facade methods that would contact other people directly. Algorithms must use
+# ``context.suggest_dm_reply`` (review queue) instead.
+_ALGORITHM_BLOCKED = frozenset({"send_message", "send_to_user"})
+
+
+class AlgorithmInstagram:
+    """The Instagram facade as algorithms see it.
+
+    Reads and your own publishing work as usual. Sending messages directly is blocked:
+    anything that reaches other people goes through the review queue
+    (``context.suggest_comment_reply`` / ``context.suggest_dm_reply``) and waits for your approval.
+    """
+
+    __slots__ = ("_ig",)
+
+    def __init__(self, instagram: Instagram) -> None:
+        object.__setattr__(self, "_ig", instagram)
+
+    def __getattr__(self, name: str) -> Any:
+        if name in _ALGORITHM_BLOCKED:
+            raise AlgorithmError(
+                f"algorithms cannot call {name}() directly; use context.suggest_dm_reply() so you can approve it"
+            )
+        return getattr(self._ig, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AlgorithmError("the Instagram facade is read-only for algorithms")
+
+
 class AlgorithmContext:
     """Passed to ``Algorithm.execute``. ``results`` is shared along a chain."""
 
@@ -101,8 +130,10 @@ class AlgorithmContext:
     ) -> None:
         self.event = event
         self.data = data
-        self.instagram = instagram
+        self._raw_instagram = instagram
+        self.instagram: Any = AlgorithmInstagram(instagram) if instagram is not None else None
         self.engine = engine
+        self.logger = engine.log
         self.results: dict[str, Any] = results if results is not None else {}
         self.state: dict[str, Any] = {}
         self.stopped = False
@@ -122,16 +153,16 @@ class AlgorithmContext:
         return self.classifier.classify(text)
 
     async def suggest_comment_reply(self, comment: CommentItem, text: str, *, reason: str | None = None) -> ReviewItem:
-        if self.instagram is None:
+        if self._raw_instagram is None:
             raise AlgorithmError("no Instagram facade available")
-        return await self.instagram.request_comment_reply(comment, text, source="algorithm", reason=reason)
+        return await self._raw_instagram.request_comment_reply(comment, text, source="algorithm", reason=reason)
 
     async def suggest_dm_reply(
         self, thread_id: str, text: str, *, reason: str | None = None, dedupe_key: str | None = None
     ) -> ReviewItem:
-        if self.instagram is None:
+        if self._raw_instagram is None:
             raise AlgorithmError("no Instagram facade available")
-        return await self.instagram.direct.request_reply(
+        return await self._raw_instagram.direct.request_reply(
             thread_id, text, source="algorithm", reason=reason, dedupe_key=dedupe_key
         )
 
@@ -149,6 +180,7 @@ class Algorithm:
     def __init__(self) -> None:
         if not type(self).name:
             type(self).name = type(self).__name__
+        self.logger = get_logger(f"algorithms.{self.name}")
         for i, c in enumerate(self.conditions):
             validate_condition(c, f"{self.name}.conditions[{i}]")
 
@@ -215,6 +247,7 @@ class AlgorithmEngine:
         start = time.perf_counter()
         metrics = self.metrics.setdefault(alg.name, AlgorithmMetrics())
         result = AlgorithmResult(alg.name, "ok", event=ctx.event)
+        ctx.logger = alg.logger
         try:
             if not all(evaluate(c, ctx.data) for c in alg.conditions) or not await alg.condition(ctx):
                 result.status = "skipped"
@@ -289,6 +322,7 @@ __all__ = [
     "Algorithm",
     "AlgorithmContext",
     "AlgorithmEngine",
+    "AlgorithmInstagram",
     "AlgorithmMetrics",
     "AlgorithmResult",
     "Classification",

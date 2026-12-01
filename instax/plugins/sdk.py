@@ -137,6 +137,115 @@ class PluginContext:
         return (perm.value if isinstance(perm, Permission) else perm) in self.granted
 
 
+SCHEDULE_KINDS = ("daily", "weekly", "monthly", "cron", "every", "recurring", "once", "jalali_monthly", "jalali_once")
+
+
+class PluginScheduler:
+    """The scheduler as a plugin sees it (``scheduler`` permission).
+
+    Jobs are tagged with the plugin as owner, and callables passed as ``task=`` are
+    forgotten when the plugin unloads, so an unloaded plugin's code is never run.
+    """
+
+    def __init__(self, scheduler: Any, plugin: str, context: PluginContext) -> None:
+        self._scheduler = scheduler
+        self._plugin = plugin
+        self._context = context
+
+    def _declare(self, kind: str, *args: Any, **kwargs: Any) -> Job:
+        self._context.require(Permission.SCHEDULER)
+        if kind not in SCHEDULE_KINDS:
+            raise PluginPermissionError(f"unknown schedule kind {kind!r}")
+        kwargs["owner"] = self._plugin
+        return getattr(self._scheduler, kind)(*args, **kwargs)
+
+    def daily(self, time: str, task: Any, **kw: Any) -> Job:
+        return self._declare("daily", time=time, task=task, **kw)
+
+    def weekly(self, days: list[str] | str, time: str, task: Any, **kw: Any) -> Job:
+        return self._declare("weekly", days=days, time=time, task=task, **kw)
+
+    def monthly(self, day: int, time: str, task: Any, **kw: Any) -> Job:
+        return self._declare("monthly", day=day, time=time, task=task, **kw)
+
+    def cron(self, expr: str, task: Any, **kw: Any) -> Job:
+        return self._declare("cron", expr=expr, task=task, **kw)
+
+    def every(self, seconds: float, task: Any, **kw: Any) -> Job:
+        return self._declare("every", seconds=seconds, task=task, **kw)
+
+    recurring = every
+
+    def once(self, at: Any, task: Any, **kw: Any) -> Job:
+        return self._declare("once", at=at, task=task, **kw)
+
+    def jalali_monthly(self, day: int, time: str, task: Any, **kw: Any) -> Job:
+        return self._declare("jalali_monthly", day=day, time=time, task=task, **kw)
+
+    def jalali_once(self, date: str, task: Any, **kw: Any) -> Job:
+        return self._declare("jalali_once", date=date, task=task, **kw)
+
+    async def jobs(self) -> list[Job]:
+        """This plugin's jobs."""
+        self._context.require(Permission.SCHEDULER)
+        return [j for j in await self._scheduler.jobs() if j.owner == self._plugin]
+
+    async def _own(self, job_id: str) -> Job:
+        job: Job = await self._scheduler.get(job_id)
+        if job.owner != self._plugin:
+            raise PluginPermissionError(f"plugin {self._plugin!r} can only manage its own jobs")
+        return job
+
+    async def pause(self, job_id: str) -> None:
+        self._context.require(Permission.SCHEDULER)
+        await self._scheduler.pause((await self._own(job_id)).id)
+
+    async def resume(self, job_id: str) -> None:
+        self._context.require(Permission.SCHEDULER)
+        await self._scheduler.resume((await self._own(job_id)).id)
+
+    async def remove(self, job_id: str) -> bool:
+        self._context.require(Permission.SCHEDULER)
+        return bool(await self._scheduler.remove((await self._own(job_id)).id))
+
+
+class PluginBotView:
+    """``self.bot`` inside a plugin: the parts of the bot a plugin may use, permission checked.
+
+    It mirrors the bot API (``self.bot.instagram.publish_photo(...)``,
+    ``self.bot.scheduler.daily(time="18:00", task=self.publish)``) without handing
+    the plugin the real bot object.
+    """
+
+    def __init__(self, plugin: Plugin) -> None:
+        self._plugin = plugin
+
+    @property
+    def name(self) -> str:
+        return str(self._plugin.context.app_config.get("bot", {}).get("name", "instax-bot"))
+
+    @property
+    def instagram(self) -> PermissionedInstagram:
+        return self._plugin.instagram
+
+    @property
+    def scheduler(self) -> PluginScheduler:
+        self._plugin.context.require(Permission.SCHEDULER)
+        return PluginScheduler(self._plugin.context._scheduler, self._plugin.name, self._plugin.context)
+
+    @property
+    def log(self) -> logging.Logger:
+        return self._plugin.log
+
+    logger = log
+
+    async def emit(self, event: str, data: Any = None) -> Any:
+        return await self._plugin.emit(event, data)
+
+    async def notify(self, title: str, message: str, *, level: str = "info") -> dict[str, Any]:
+        return await self._plugin.notify(title, message, level=level)
+
+
 class ReviewView:
     """Read/submit access to the review queue, without approve/reject/execute."""
 
@@ -167,6 +276,11 @@ class Plugin:
     version: ClassVar[str] = "0.0.0"
     description: ClassVar[str] = ""
     Config: ClassVar[type[BaseModel] | None] = None
+    # Used when the plugin is registered in code (``bot.plugins.register(MyPlugin)``) instead of
+    # installed from a directory with a plugin.json manifest.
+    permissions: ClassVar[tuple[str, ...]] = ()
+    dependencies: ClassVar[dict[str, str]] = {}
+    author: ClassVar[str] = ""
 
     def __init__(self, context: PluginContext, config: BaseModel | dict[str, Any] | None = None) -> None:
         self.context = context
@@ -177,6 +291,18 @@ class Plugin:
     @property
     def log(self) -> logging.Logger:
         return self.context.log
+
+    logger = log
+
+    @property
+    def bot(self) -> PluginBotView:
+        """A permission-checked view of the bot (``instagram``, ``scheduler``, ``log``, ``emit``)."""
+        return PluginBotView(self)
+
+    @property
+    def scheduler(self) -> PluginScheduler:
+        """The scheduler, scoped to this plugin (``scheduler`` permission)."""
+        return self.bot.scheduler
 
     @property
     def instagram(self) -> PermissionedInstagram:
@@ -252,17 +378,15 @@ class Plugin:
         return await self.context._emit(f"plugin.{self.name}.{event}", data)
 
     def schedule(self, kind: str, *args: Any, **kwargs: Any) -> Job:
-        """Declare a scheduled job, e.g. ``self.schedule("daily", "18:00", "analytics_snapshot")``."""
+        """Declare a scheduled job, e.g. ``self.schedule("daily", "18:00", "analytics_snapshot")``.
+
+        ``task`` may be a registered task name or a callable such as ``self.publish``.
+        """
         self.context.require(Permission.SCHEDULER)
-        kwargs.setdefault("owner", self.name)
-        method = getattr(self.context._scheduler, kind, None)
-        if (
-            method is None
-            or kind.startswith("_")
-            or kind not in ("daily", "weekly", "monthly", "cron", "every", "once", "jalali_monthly", "jalali_once")
-        ):
+        if kind.startswith("_") or kind not in SCHEDULE_KINDS:
             raise PluginPermissionError(f"unknown schedule kind {kind!r}")
-        return method(*args, **kwargs)
+        kwargs["owner"] = self.name
+        return getattr(self.context._scheduler, kind)(*args, **kwargs)
 
     def http(self, **kwargs: Any) -> Any:
         """An ``httpx.AsyncClient`` (``network`` permission). Use as ``async with self.http() as c``."""
@@ -297,4 +421,14 @@ class Plugin:
         return out
 
 
-__all__ = ["Plugin", "PluginContext", "ReviewView", "background", "command", "listen", "task"]
+__all__ = [
+    "Plugin",
+    "PluginBotView",
+    "PluginContext",
+    "PluginScheduler",
+    "ReviewView",
+    "background",
+    "command",
+    "listen",
+    "task",
+]
