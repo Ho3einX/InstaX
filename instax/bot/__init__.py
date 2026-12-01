@@ -29,6 +29,8 @@ from instax.instagram import Instagram
 from instax.logging import AuditLog, get_logger, setup_logging
 from instax.messaging import DMPoller, IncomingMessage
 from instax.middleware import Middleware, MiddlewareChain
+from instax.notifications import LogNotifier, NotificationHub
+from instax.plugins.manager import PluginManager
 from instax.scheduler import Scheduler, create_store
 from instax.storage import KeyValueStore, SQLiteDatabase
 
@@ -108,17 +110,21 @@ class Bot:
             max_workers=sc.max_workers, misfire_grace=sc.misfire_grace_seconds,
             lock_timeout=sc.lock_timeout_seconds, emit=self._emit_from_service,
         )
+        self.notifications = NotificationHub([LogNotifier()])
+        self.plugins = PluginManager(self)
 
     def _resolve_task(self, name: str) -> Callable[..., Any]:
         return functools.partial(self.tasks.run, name)
 
     async def _start_subsystems(self) -> None:
         """Start the subsystems after login."""
+        await self.plugins.load_enabled()
         if self.config.scheduler.enabled:
             await self.scheduler.start()
 
     async def _stop_subsystems(self) -> None:
         """Stop the subsystems before the client closes."""
+        await self.plugins.unload_all()
         if self.scheduler.running:
             await self.scheduler.stop(self.config.bot.shutdown_timeout)
 
@@ -302,6 +308,7 @@ class Bot:
         self.started_at = time.time()
         self.audit.record("bot_started", actor=self.name, profile=self.profile)
         await self.emit("ready", None)
+        await self.plugins.ready_all()
 
     async def stop(self) -> None:
         if not self.started:
@@ -362,6 +369,7 @@ class Bot:
             "client": dict(self.client.stats, cooldown=round(self.client.cooldown_remaining)),
             "dm_polls": self._poller.polls if self._poller else 0,
             "scheduler_running": self.scheduler.running,
+            "plugins": sorted(self.plugins.loaded),
         }
 
     def path(self, *parts: str) -> Path:
