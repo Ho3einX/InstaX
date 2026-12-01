@@ -106,3 +106,39 @@ def test_status_review_logs_run(project):
     assert "profile" in r.output and "approve" in r.output
     assert runner.invoke(app, ["logs", "--audit"]).exit_code in (0, 1)
     assert runner.invoke(app, ["stop"]).output.startswith("Bot is not running")
+
+
+def test_init_interactive_writes_spec_keys(tmp_path, monkeypatch):
+    from instax.config import load_config
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("INSTAX_CONFIG", raising=False)
+    answers = "My Bot\n!\n@owner_one, owner_two\nAsia/Tehran\nanalytics,smart_comments\n"
+    result = runner.invoke(app, ["init", "proj"], input=answers)
+    assert result.exit_code == 0, result.output
+    cfg = load_config(tmp_path / "proj" / "instax.yaml")
+    assert cfg.bot.name == "My Bot" and cfg.bot.timezone == "Asia/Tehran"
+    assert cfg.scheduler.timezone == "Asia/Tehran" and cfg.scheduler.enabled
+    assert cfg.bot.owners == ["owner_one", "owner_two"]
+    assert cfg.plugins.enabled == ["analytics", "smart_comments"] and cfg.plugins.auto_load
+
+
+def test_init_rejects_unknown_plugin_and_timezone(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["init", "p1"], input="b\n!\n\nUTC\nnot_a_plugin\n")
+    assert result.exit_code == 1 and "unknown plugins" in result.output
+    result = runner.invoke(app, ["init", "p2"], input="b\n!\n\nMars/Base\n\n")
+    assert result.exit_code == 1 and "timezone" in result.output.lower()
+
+
+def test_main_turns_instax_errors_into_clean_exit(monkeypatch, capsys):
+    from instax.exceptions import ConfigError
+
+    def boom():
+        raise ConfigError("bad config here")
+
+    monkeypatch.setattr(cli_main, "app", boom)
+    with pytest.raises(SystemExit) as info:
+        cli_main.main()
+    assert info.value.code == 1
+    assert "bad config here" in capsys.readouterr().err

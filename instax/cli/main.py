@@ -189,6 +189,7 @@ def init(
     data = {
         "bot": {
             "name": bot_name,
+            "timezone": tz,
             "prefix": prefix,
             "owners": [o.strip().lstrip("@") for o in owners_raw.split(",") if o.strip()],
         },
@@ -198,11 +199,20 @@ def init(
             "dry_run": False,
             "dm_polling": {"enabled": True, "interval": 60},
         },
-        "scheduler": {"timezone": tz, "storage": {"backend": "sqlite", "path": "data/scheduler.db"}},
-        "plugins": {"directory": "plugins", "state_file": "data/plugins.json", "enabled": enabled, "config": {}},
+        "scheduler": {"enabled": True, "storage": {"backend": "sqlite", "path": "data/scheduler.db"}},
+        "plugins": {
+            "directory": "plugins",
+            "auto_load": True,
+            "state_file": "data/plugins.json",
+            "enabled": enabled,
+            "config": {},
+        },
         "logging": {"level": "INFO", "format": "text", "file": "logs/instax.log", "audit_file": "logs/audit.jsonl"},
     }
-    cfg = config_from_dict(data, base_dir=directory)
+    try:
+        cfg = config_from_dict(data, base_dir=directory)
+    except InstaXError as exc:
+        raise fail(str(exc)) from exc
     for sub in ("data/sessions", "logs", "media", "plugins", "workflows"):
         (directory / sub).mkdir(parents=True, exist_ok=True)
     os.chmod(directory / "data", 0o700)
@@ -937,7 +947,15 @@ def version() -> None:
 
 
 def main() -> None:
-    app()
+    """Console entry point: InstaX errors are shown as one clear message, not a traceback."""
+    try:
+        app()
+    except InstaXError as exc:
+        err.print(f"[red]Error:[/] {exc}")
+        raise SystemExit(1) from None
+    except KeyboardInterrupt:
+        err.print("[yellow]Interrupted[/]")
+        raise SystemExit(130) from None
 
 
 if __name__ == "__main__":
