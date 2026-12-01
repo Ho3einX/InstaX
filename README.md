@@ -141,6 +141,7 @@ bot.algorithms.register(EngagementAlgorithm)
 | File | Shows |
 | --- | --- |
 | [offline_demo.py](examples/offline_demo.py) | the whole stack against the fake client, no account needed |
+| [explore_viewer.py](examples/explore_viewer.py) | log in, show your Explore posts with their comments, log them to JSONL (read-only) |
 | [spec_quickstart.py](examples/spec_quickstart.py) | every API from the specification; `--offline` runs it without an account |
 | [basic_bot.py](examples/basic_bot.py) | commands, events, middleware, custom filters |
 | [scheduled_publisher.py](examples/scheduled_publisher.py) | a daily publishing job with caption templates and hashtags |
