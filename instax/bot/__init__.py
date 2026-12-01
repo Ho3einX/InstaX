@@ -99,6 +99,7 @@ class Bot:
         self.started = False
         self.started_at: float | None = None
         self._init_subsystems()
+        self._register_core_commands()
 
     # ------------------------------------------------------------------ subsystem hooks
     def _init_subsystems(self) -> None:
@@ -131,6 +132,56 @@ class Bot:
         self.algorithms.detach(self.events)
         if self.scheduler.running:
             await self.scheduler.stop(self.config.bot.shutdown_timeout)
+
+    def _register_core_commands(self) -> None:
+        """help/status for everyone allowed to use commands; review decisions for owners only."""
+        from instax.commands import owner_only
+
+        async def help_cmd(ctx: Context, name: str = "") -> None:
+            """List commands or show one command's usage."""
+            if name:
+                cmd = self.commands.get(name)
+                await ctx.reply(f"{cmd.name} {cmd.usage}: {cmd.description}" if cmd else f"Unknown command: {name}")
+                return
+            lines = [f"{c.name} {c.usage}".strip() + (f" - {c.description}" if c.description else "")
+                     for c in self.commands.all()]
+            await ctx.reply("\n".join(lines))
+
+        async def status_cmd(ctx: Context) -> None:
+            """Show bot status."""
+            st = self.status()
+            pending = await self.review.count()
+            await ctx.reply(
+                f"{st['name']} ({st['profile']}) up {int(st['uptime'])}s, plugins: {', '.join(st['plugins']) or '-'}, "
+                f"pending reviews: {pending}, cooldown: {st['client']['cooldown']}s"
+            )
+
+        async def review_cmd(ctx: Context, limit: int = 10) -> None:
+            """List pending review items (replies waiting for your approval)."""
+            items = await self.review.list(limit=limit)
+            if not items:
+                await ctx.reply("Nothing waiting for review.")
+                return
+            await ctx.reply("\n".join(
+                f"{i.id} [{i.kind}] {i.payload.get('username') or i.target}: {i.payload.get('text', '')!r}"
+                for i in items))
+
+        async def approve_cmd(ctx: Context, item_id: str, *text: str) -> None:
+            """Approve a review item, optionally replacing its text, and execute it."""
+            if text:
+                await self.review.edit(item_id, text=" ".join(text))
+            item = await self.review.approve(item_id, by=ctx.author or ctx.source)
+            await ctx.reply(f"{item.id}: {item.status}" + (f" ({item.error})" if item.error else ""))
+
+        async def reject_cmd(ctx: Context, item_id: str) -> None:
+            """Reject a review item."""
+            item = await self.review.reject(item_id, by=ctx.author or ctx.source)
+            await ctx.reply(f"{item.id}: {item.status}")
+
+        for name, func, flt in (("help", help_cmd, []), ("status", status_cmd, [owner_only]),
+                                ("review", review_cmd, [owner_only]), ("approve", approve_cmd, [owner_only]),
+                                ("reject", reject_cmd, [owner_only])):
+            self.commands.add(Command(name=name, callback=func, filters=list(flt), owner="core"))
 
     # ------------------------------------------------------------------ decorators
     def event(self, func: AsyncFunc) -> AsyncFunc:

@@ -1,0 +1,20 @@
+{
+  "name": "smart_comments",
+  "version": "1.0.0",
+  "description": "Monitor comments on your posts, categorize them, detect questions and suggest replies for approval",
+  "author": "Cipher X",
+  "license": "MIT",
+  "entry": "plugin:SmartCommentsPlugin",
+  "instax": ">=0.1,<2",
+  "dependencies": {},
+  "python_requires": [],
+  "permissions": [
+    "comments.read",
+    "comments.reply",
+    "events",
+    "tasks",
+    "storage",
+    "commands",
+    "review.read"
+  ]
+}

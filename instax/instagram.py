@@ -143,6 +143,10 @@ class Instagram:
     async def send_message(self, thread_id: str, text: str) -> DirectMessageItem:
         return await self.direct.reply(thread_id, text)
 
+    async def request_dm_reply(self, thread_id: str, text: str, **kw: Any) -> ReviewItem:
+        """Queue a DM reply for human approval."""
+        return await self.direct.request_reply(thread_id, text, **kw)
+
     async def send_to_user(self, username: str, text: str) -> DirectMessageItem:
         return await self.direct.send_to_user(username, text)
 

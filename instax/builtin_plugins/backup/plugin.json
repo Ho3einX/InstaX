@@ -1,0 +1,22 @@
+{
+  "name": "backup",
+  "version": "1.0.0",
+  "description": "Backups of account metadata, publishing history, configuration and analytics",
+  "author": "Cipher X",
+  "license": "MIT",
+  "entry": "plugin:BackupPlugin",
+  "instax": ">=0.1,<2",
+  "dependencies": {
+    "analytics": ">=1.0,<2"
+  },
+  "python_requires": [],
+  "permissions": [
+    "account.read",
+    "media.read",
+    "storage",
+    "tasks",
+    "scheduler",
+    "commands",
+    "filesystem"
+  ]
+}

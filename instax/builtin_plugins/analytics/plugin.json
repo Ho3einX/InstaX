@@ -1,0 +1,20 @@
+{
+  "name": "analytics",
+  "version": "1.0.0",
+  "description": "Account statistics snapshots, follower growth, engagement, post performance and JSON/CSV export",
+  "author": "Cipher X",
+  "license": "MIT",
+  "entry": "plugin:AnalyticsPlugin",
+  "instax": ">=0.1,<2",
+  "dependencies": {},
+  "python_requires": [],
+  "permissions": [
+    "account.read",
+    "media.read",
+    "storage",
+    "tasks",
+    "scheduler",
+    "commands",
+    "filesystem"
+  ]
+}

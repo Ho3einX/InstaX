@@ -84,6 +84,7 @@ FACADE_METHODS: dict[str, Permission] = {
     "request_comment_reply": Permission.COMMENTS_REPLY,
     "direct_threads": Permission.DIRECT_READ,
     "send_message": Permission.DIRECT_REPLY,
+    "request_dm_reply": Permission.DIRECT_REPLY,
 }
 # facade attributes (sub-services) -> required permission
 FACADE_ATTRS: dict[str, Permission] = {

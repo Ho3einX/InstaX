@@ -1,0 +1,18 @@
+{
+  "name": "content_manager",
+  "version": "1.0.0",
+  "description": "Organize and categorize media, drafts, caption collections and hashtag groups",
+  "author": "Cipher X",
+  "license": "MIT",
+  "entry": "plugin:ContentManagerPlugin",
+  "instax": ">=0.1,<2",
+  "dependencies": {},
+  "python_requires": [],
+  "permissions": [
+    "media.read",
+    "media.publish",
+    "storage",
+    "commands",
+    "filesystem"
+  ]
+}

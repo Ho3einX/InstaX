@@ -1,0 +1,18 @@
+{
+  "name": "auto_reply",
+  "version": "1.0.0",
+  "description": "Rule and keyword based DM replies with classification, templates and human approval",
+  "author": "Cipher X",
+  "license": "MIT",
+  "entry": "plugin:AutoReplyPlugin",
+  "instax": ">=0.1,<2",
+  "dependencies": {},
+  "python_requires": [],
+  "permissions": [
+    "direct.read",
+    "direct.reply",
+    "events",
+    "storage",
+    "commands"
+  ]
+}

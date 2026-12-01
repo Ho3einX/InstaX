@@ -505,15 +505,22 @@ class PluginManager:
 
     def _context(self, name: str, granted: set[str], raw_cfg: dict[str, Any]) -> PluginContext:
         bot = self.bot
-        media_dirs = [bot.config.resolve(d) for d in raw_cfg.get("media_dirs", [])]
-        if raw_cfg.get("media_dir"):
-            media_dirs.append(bot.config.resolve(raw_cfg["media_dir"]))
+        # Directories the user configured for this plugin (any *_dir / *_dirs key) are allowed path roots.
+        media_dirs: list[Path] = []
+        for key, value in raw_cfg.items():
+            if key.endswith("_dir") and isinstance(value, str) and value:
+                media_dirs.append(bot.config.resolve(value))
+            elif key.endswith("_dirs") and isinstance(value, list):
+                media_dirs.extend(bot.config.resolve(v) for v in value if isinstance(v, str))
+        manifest = self.manifest(name)
+        deps = {dep: functools.partial(self.loaded.__getitem__, dep) for dep in manifest.dependencies}
         return PluginContext(
             name=name, granted=granted, instagram=PermissionedInstagram(bot.instagram, granted, name),
             logger=get_logger(f"plugin.{name}"), data_dir=bot.data_dir / "plugins" / name,
             storage=KeyValueStore(bot.db, f"plugin:{name}"), records=RecordStore(bot.db, f"plugin:{name}:"),
             review=bot.review, notifications=bot.notifications, emit=bot.emit, scheduler=bot.scheduler,
-            media_dirs=media_dirs,
+            media_dirs=media_dirs, dependencies=deps, run_task=bot.tasks.run,
+            app_config=bot.config.model_dump(mode="json", exclude={"base_dir"}), base_dir=bot.config.base_dir,
         )
 
     async def load(self, name: str) -> Plugin:

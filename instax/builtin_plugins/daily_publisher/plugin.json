@@ -1,0 +1,22 @@
+{
+  "name": "daily_publisher",
+  "version": "1.0.0",
+  "description": "Publishing queue with caption templates, hashtag presets, a calendar and folder-based media selection",
+  "author": "Cipher X",
+  "license": "MIT",
+  "entry": "plugin:DailyPublisherPlugin",
+  "instax": ">=0.1,<2",
+  "dependencies": {},
+  "python_requires": [],
+  "permissions": [
+    "media.publish",
+    "media.read",
+    "storage",
+    "tasks",
+    "scheduler",
+    "commands",
+    "filesystem",
+    "events",
+    "notifications"
+  ]
+}

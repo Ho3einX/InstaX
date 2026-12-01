@@ -1,0 +1,21 @@
+{
+  "name": "workflow",
+  "version": "1.0.0",
+  "description": "Event to action workflows defined in YAML or JSON, with custom Python functions",
+  "author": "Cipher X",
+  "license": "MIT",
+  "entry": "plugin:WorkflowPlugin",
+  "instax": ">=0.1,<2",
+  "dependencies": {},
+  "python_requires": [],
+  "permissions": [
+    "events",
+    "notifications",
+    "tasks",
+    "storage",
+    "direct.reply",
+    "comments.reply",
+    "filesystem",
+    "commands"
+  ]
+}

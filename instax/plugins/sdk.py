@@ -99,6 +99,10 @@ class PluginContext:
         emit: Callable[[str, Any], Any],
         scheduler: Any,
         media_dirs: list[Path],
+        dependencies: dict[str, Callable[[], Any]] | None = None,
+        run_task: Callable[..., Any] | None = None,
+        app_config: dict[str, Any] | None = None,
+        base_dir: Path | None = None,
     ) -> None:
         self.name = name
         self.granted = frozenset(granted)
@@ -112,6 +116,10 @@ class PluginContext:
         self._emit = emit
         self._scheduler = scheduler
         self._media_dirs = media_dirs
+        self._dependencies = dependencies or {}
+        self._run_task = run_task
+        self.app_config = app_config or {}
+        self.base_dir = base_dir or Path.cwd()
 
     def require(self, perm: Permission | str) -> None:
         value = perm.value if isinstance(perm, Permission) else perm
@@ -120,6 +128,29 @@ class PluginContext:
 
     def has(self, perm: Permission | str) -> bool:
         return (perm.value if isinstance(perm, Permission) else perm) in self.granted
+
+
+class ReviewView:
+    """Read/submit access to the review queue, without approve/reject/execute."""
+
+    def __init__(self, queue: ReviewQueue, plugin: str) -> None:
+        self._queue = queue
+        self._plugin = plugin
+
+    async def submit(self, kind: str, payload: dict[str, Any], **kwargs: Any) -> Any:
+        if kind not in self._queue.kinds():
+            raise PluginPermissionError(f"unknown review kind {kind!r}")
+        kwargs.setdefault("source", f"plugin:{self._plugin}")
+        return await self._queue.submit(kind, payload, **kwargs)
+
+    async def list(self, status: str | None = "pending", **kwargs: Any) -> Any:
+        return await self._queue.list(status, **kwargs)
+
+    async def get(self, item_id: str) -> Any:
+        return await self._queue.get(item_id)
+
+    async def count(self, status: str = "pending") -> int:
+        return await self._queue.count(status)
 
 
 class Plugin:
@@ -164,18 +195,43 @@ class Plugin:
     def check_path(self, path: str | Path) -> Path:
         """Resolve ``path`` and ensure it is inside the plugin data dir or a configured media folder."""
         self.context.require(Permission.FILESYSTEM)
-        resolved = Path(path).expanduser().resolve()
+        p = Path(path).expanduser()
+        resolved = (p if p.is_absolute() else self.context.base_dir / p).resolve()
         roots = [self.context._data_dir.resolve(), *[d.resolve() for d in self.context._media_dirs]]
         if not any(resolved == r or r in resolved.parents for r in roots):
             raise PluginPermissionError(f"plugin {self.name!r} may not access {resolved}")
         return resolved
 
     @property
-    def review(self) -> ReviewQueue:
+    def review(self) -> ReviewView:
+        """Submit and read review items. Plugins can never approve or reject: only the user can."""
         if not (self.context.has(Permission.REVIEW_READ) or self.context.has(Permission.COMMENTS_REPLY)
                 or self.context.has(Permission.DIRECT_REPLY)):
             raise PluginPermissionError(f"plugin {self.name!r} cannot access the review queue")
-        return self.context._review
+        return ReviewView(self.context._review, self.name)
+
+    def dependency(self, name: str) -> Any:
+        """Return a loaded plugin this plugin declared in its manifest ``dependencies``."""
+        getter = self.context._dependencies.get(name)
+        if getter is None:
+            raise PluginPermissionError(f"plugin {self.name!r} did not declare a dependency on {name!r}")
+        return getter()
+
+    async def run_task(self, name: str, **kwargs: Any) -> Any:
+        """Run a registered bot task by name (``tasks`` permission)."""
+        self.context.require(Permission.TASKS)
+        if self.context._run_task is None:
+            raise PluginPermissionError("task runner unavailable")
+        return await self.context._run_task(name, **kwargs)
+
+    def add_notifier(self, notifier: Any) -> None:
+        """Add a notification channel to the bot (``notifications`` permission)."""
+        self.context.require(Permission.NOTIFICATIONS)
+        self.context._notifications.add(notifier)
+
+    def remove_notifier(self, name: str) -> None:
+        self.context.require(Permission.NOTIFICATIONS)
+        self.context._notifications.remove(name)
 
     async def notify(self, title: str, message: str, *, level: str = "info") -> dict[str, Any]:
         self.context.require(Permission.NOTIFICATIONS)
@@ -229,4 +285,4 @@ class Plugin:
         return out
 
 
-__all__ = ["Plugin", "PluginContext", "background", "command", "listen", "task"]
+__all__ = ["Plugin", "PluginContext", "ReviewView", "background", "command", "listen", "task"]

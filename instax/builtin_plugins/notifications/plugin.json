@@ -1,0 +1,16 @@
+{
+  "name": "notifications",
+  "version": "1.0.0",
+  "description": "Telegram, webhook and desktop alerts for publishing, errors and reviews",
+  "author": "Cipher X",
+  "license": "MIT",
+  "entry": "plugin:NotificationsPlugin",
+  "instax": ">=0.1,<2",
+  "dependencies": {},
+  "python_requires": [],
+  "permissions": [
+    "notifications",
+    "events",
+    "network"
+  ]
+}
