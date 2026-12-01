@@ -1,5 +1,9 @@
 # Installation
 
+> InstaX is built on instagrapi, which uses unofficial, potentially unstable interfaces to
+> Instagram. Using it may lead to account restrictions. Read the warnings in the
+> [README](../README.md#important-read-this-first) first.
+
 ## Requirements
 
 * Python 3.10, 3.11 or 3.12 (developed and tested on 3.12)
@@ -58,11 +62,12 @@ export INSTAX_TOTP_SEED=BASE32SEED     # only if the account uses an authenticat
 
 Or keep the password in the OS keyring (requires the `keyring` extra):
 
-```python
-from instax.client import store_in_keyring
-
-store_in_keyring("your_username", "your password")
+```bash
+instax auth store your_username          # prompts for the password (hidden); --totp also stores a 2FA seed
+instax auth forget your_username         # removes it again
 ```
+
+or from Python: `from instax.client import store_in_keyring; store_in_keyring("your_username", "pw")`.
 
 and set only `INSTAX_USERNAME`. After the first login the session is saved to
 `instagram.session_file` with mode 0600 and reused, so the password is used again only if

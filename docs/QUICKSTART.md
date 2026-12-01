@@ -21,11 +21,30 @@ mybot/
 
 Use `instax init mybot -y` to accept the defaults.
 
+The generated `instax.yaml` follows this shape (plus defaults for every other key):
+
+```yaml
+bot:
+  name: "My Instagram Bot"
+  timezone: "Asia/Tehran"
+instagram:
+  session_file: "data/sessions/default.json"
+scheduler:
+  enabled: true
+  storage: "sqlite"
+plugins:
+  directory: "plugins"
+  auto_load: true
+logging:
+  level: "INFO"
+  file: "logs/instax.log"
+```
+
 ## 2. Credentials
 
 ```bash
 export INSTAX_USERNAME=your_username
-export INSTAX_PASSWORD='your password'
+export INSTAX_PASSWORD='your password'      # or: instax auth store your_username  (OS keyring)
 instax doctor
 ```
 
@@ -37,6 +56,7 @@ log). Or run the fully offline demo:
 
 ```bash
 python examples/offline_demo.py
+python examples/spec_quickstart.py --offline
 ```
 
 ## 4. Start the bot
@@ -78,7 +98,8 @@ bot.scheduler.daily(time="18:00", task="publish_daily_post")
 ```
 
 Put a photo at `media/daily.jpg`. The job is stored in `data/scheduler.db` and survives
-restarts. List jobs with `instax schedule list`.
+restarts. List jobs with `instax schedule list`. A callable works too:
+`bot.scheduler.daily(time="18:00", task=publish_daily_post)`.
 
 ## 7. Enable a plugin
 
@@ -99,4 +120,13 @@ instax start
 
 or from the terminal with `instax review list` / `instax review approve <id>`.
 
-Next: [BOT_DEVELOPMENT.md](BOT_DEVELOPMENT.md).
+## 8. Write your own plugin or algorithm
+
+```bash
+instax plugin create my_plugin          # scaffold in plugins/my_plugin
+instax plugin install plugins/my_plugin # shows the permissions and asks for approval
+instax plugin enable my_plugin
+```
+
+Next: [BOT_DEVELOPMENT.md](BOT_DEVELOPMENT.md), [PLUGIN_DEVELOPMENT.md](PLUGIN_DEVELOPMENT.md),
+[SCHEDULER.md](SCHEDULER.md), [ALGORITHMS.md](ALGORITHMS.md).

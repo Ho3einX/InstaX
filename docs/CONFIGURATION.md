@@ -20,11 +20,31 @@ plugins:
       # bot_token: "123:abc"   <- rejected
 ```
 
+## Minimal example (the specification's layout)
+
+```yaml
+bot:
+  name: "My Instagram Bot"
+  timezone: "Asia/Tehran"
+instagram:
+  session_file: "sessions/account.json"
+scheduler:
+  enabled: true
+  storage: "sqlite"          # shorthand for storage: {backend: sqlite}
+plugins:
+  directory: "plugins"
+  auto_load: true
+logging:
+  level: "INFO"
+  file: "logs/instax.log"
+```
+
 ## Full reference
 
 ```yaml
 bot:
   name: instax-bot
+  timezone: null              # IANA name; default for scheduler.timezone (e.g. Asia/Tehran)
   prefix: "!"                 # DM command prefix
   data_dir: data
   workers: 4                  # max concurrently running commands
@@ -54,12 +74,12 @@ instagram:
 
 scheduler:
   enabled: true
-  timezone: UTC               # default timezone for wall-clock triggers
+  timezone: UTC               # wall-clock triggers; defaults to bot.timezone, then UTC
   poll_interval: 1.0
   max_workers: 4
   misfire_grace_seconds: 3600
   lock_timeout_seconds: 3600
-  storage:
+  storage:                    # or just `storage: sqlite` / `storage: postgres`
     backend: sqlite           # sqlite | postgres
     path: data/instax.db      # sqlite file
     dsn_env: INSTAX_POSTGRES_DSN
@@ -68,6 +88,7 @@ plugins:
   directory: plugins          # third-party plugins are copied here
   state_file: data/plugins.json
   enabled: [analytics]
+  auto_load: true             # load enabled+approved plugins at start; false: only on enable()
   trust_builtin: true         # built-in plugins are pre-approved
   config:
     analytics: {snapshot_time: "09:00"}
@@ -78,6 +99,15 @@ logging:
   file: logs/instax.log
   audit_file: logs/audit.jsonl
 ```
+
+## Several account profiles
+
+`Bot(config, profile="brand")` uses `instagram.accounts.brand`. The default profile uses
+the paths exactly as configured; any other profile gets its own scheduler SQLite file and
+plugin state file, with the profile name inserted before the suffix
+(`data/instax.db` → `data/instax.brand.db`, `data/plugins.json` → `data/plugins.brand.json`).
+The bot database is always `data/<profile>.db`. With the PostgreSQL job store, point each
+profile at its own database.
 
 ## Environment variables
 

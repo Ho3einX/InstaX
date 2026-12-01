@@ -33,6 +33,10 @@ bot.run()
 
 ## Important: read this first
 
+> **InstaX is built on instagrapi, which uses unofficial, potentially unstable interfaces
+> to Instagram. Using it may lead to account restrictions** (challenges, temporary blocks
+> or permanent bans). It is not affiliated with or endorsed by Instagram or Meta.
+
 * **instagrapi uses Instagram's private, undocumented mobile API.** It is not an official
   API. Instagram changes it without notice, and any change can break login, publishing or
   messaging until instagrapi is updated.
@@ -44,7 +48,7 @@ bot.run()
   limits, and it ships **no** mass-follow, mass-like, mass-comment or bulk-DM features.
   Replies to other people (comments or DMs) produced by automation go through a
   **human review queue** and are sent only after you approve them.
-* This release (0.1.0) has been tested against a fake in-memory instagrapi client only.
+* This release has been tested against a fake in-memory instagrapi client only.
   It has **not** been verified against a live Instagram account. See
   [Limitations](#limitations).
 
@@ -55,12 +59,12 @@ bot.run()
 | Instagram client | Async adapter over instagrapi: one client per account, bounded thread executor, per-account lock and minimum delay, timeouts, read-only retries, cooldowns that honour `PleaseWaitFewMinutes` / `feedback_required`, session files with mode 0600, an InstaX exception hierarchy, a dry-run mode |
 | Account | Profile, edit profile, profile picture, stats, followers/following, recent media, activity summaries, stat snapshots, multiple account profiles, credentials from env vars or the OS keyring |
 | Content | Photo, video, reel and carousel publishing; caption templates; hashtag collections; locations; drafts; validation of format, size, aspect ratio and duration; publishing history; stage progress events; duplicate prevention; recovery when an upload "fails" but the post exists |
-| Bot engine | Commands from DMs (polling) and the CLI, events with priorities and wildcards, middleware, custom filters, background tasks, reusable named tasks, multiple independent bots per process, graceful shutdown |
-| Scheduler | Daily, weekly, monthly, cron, one-time, interval and Jalali (Persian) triggers; IANA timezones; SQLite or PostgreSQL storage; missed-job recovery; retry policies; pause/resume; priorities; execution history; duplicate prevention by DB lock and unique run key |
-| Plugin engine | Install from built-in names, local dirs, Git or PyPI; explicit permission approval before any code is imported; enable/disable/reload/update/configure; version-aware dependency resolution; pydantic config schemas; scoped logger and storage; error isolation |
+| Bot engine | Commands from DMs (polling) and the CLI, events with priorities and wildcards, middleware, custom filters, background tasks (`@bot.task(every=...)`), reusable named tasks, multiple independent bots per process, graceful shutdown |
+| Scheduler | Tasks by name or as callables; daily, weekly, monthly, cron, one-time, interval and Jalali (Persian) triggers; IANA timezones; SQLite or PostgreSQL storage; missed-job recovery; retry policies; pause/resume; priorities; execution history; duplicate prevention by DB lock and unique run key |
+| Plugin engine | Install from built-in names, local dirs, Git or PyPI, or register a class from your own code; explicit permission approval before any code is imported; enable/disable/reload/update/configure; version-aware dependency resolution; pydantic config schemas; scoped logger and storage; error isolation |
 | Algorithm engine | `Algorithm` classes with event triggers, conditions, priorities, chaining, timing metrics and history; content classification, keyword filters, hashtag and engagement analysis |
 | Workflows | Event to condition to action workflows in YAML or JSON, with named Python functions |
-| CLI | `instax init/start/stop/status/run/logs/doctor`, `plugin ...`, `schedule ...`, `review ...` |
+| CLI | `instax init/start/stop/status/run/logs/doctor`, `plugin ...`, `schedule ...`, `review ...`, `auth ...` |
 
 Built-in plugins: `analytics`, `daily_publisher`, `content_manager`, `smart_comments`,
 `auto_reply`, `notifications`, `backup`, `workflow`.
@@ -101,8 +105,56 @@ Full walkthrough: [docs/QUICKSTART.md](docs/QUICKSTART.md).
 * [Troubleshooting](docs/TROUBLESHOOTING.md)
 * [Changelog](CHANGELOG.md)
 
-Runnable examples are in [examples/](examples/). `python examples/offline_demo.py` runs
-the whole stack against the fake client, with no Instagram account.
+## Plugins and algorithms
+
+```python
+from instax import Algorithm
+from instax.plugins import Plugin
+
+
+class DailyReport(Plugin):
+    name = "daily_report"
+    version = "1.0.0"
+    permissions = ("account.read", "scheduler")  # approved by you before any code runs
+
+    async def on_load(self):
+        self.bot.scheduler.daily(time="21:00", task=self.report)
+
+    async def report(self):
+        self.log.info("followers: %s", (await self.bot.instagram.stats()).followers)
+
+
+class EngagementAlgorithm(Algorithm):
+    async def execute(self, context):
+        for post in await context.instagram.get_recent_media():
+            if post.like_count > 100:
+                context.logger.info("High engagement post: %s", post.id)
+
+
+bot.plugins.register(DailyReport, approve=True, enable=True)
+bot.algorithms.register(EngagementAlgorithm)
+# built-in plugins: await bot.plugins.install("analytics"); await bot.plugins.enable("analytics")
+```
+
+## Examples
+
+| File | Shows |
+| --- | --- |
+| [offline_demo.py](examples/offline_demo.py) | the whole stack against the fake client, no account needed |
+| [spec_quickstart.py](examples/spec_quickstart.py) | every API from the specification; `--offline` runs it without an account |
+| [basic_bot.py](examples/basic_bot.py) | commands, events, middleware, custom filters |
+| [scheduled_publisher.py](examples/scheduled_publisher.py) | a daily publishing job with caption templates and hashtags |
+| [algorithm_example.py](examples/algorithm_example.py) | a comment classification chain that queues replies for review |
+| [multi_account.py](examples/multi_account.py) | two independent bots in one process |
+| [plugins/hello_world](examples/plugins/hello_world) | an installable third-party plugin |
+| [workflows/dm_keywords.yaml](examples/workflows/dm_keywords.yaml) | no-code workflows |
+
+```bash
+python examples/offline_demo.py
+python examples/spec_quickstart.py --offline
+```
+
+Every example is executed against the fake client by the test suite.
 
 ## Project layout
 
@@ -124,6 +176,14 @@ instax/
   cli/             the `instax` command
 examples/  tests/  docs/
 ```
+
+The five systems are separate packages that only meet in `Bot`: `client/` (plus the
+`instagram.py` facade), `bot/` (with `commands/`, `events/`, `middleware/`),
+`plugins/`, `scheduler/` and `algorithms/`. Each can be constructed and tested on its own
+(for example `Scheduler(SQLiteJobStore(...), resolver)` without a bot). Built-in plugins
+live in `instax/builtin_plugins/` rather than a top-level `plugins/` folder so they ship
+inside the wheel, are importable as a normal package, and cannot be confused with (or
+shadowed by) the user's own `plugins/` directory, where third-party plugins are installed.
 
 ## Limitations
 
