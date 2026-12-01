@@ -561,11 +561,26 @@ def schedule_list(config: Path | None = ConfigOpt) -> None:
         return jobs
 
     jobs = run(go())
-    table = Table("Name", "Task", "Trigger", "Status", "Priority", "Next run (UTC)", "Runs", "Last")
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo(sched.timezone)
+    table = Table(
+        "Name", "Task", "Owner", "Trigger", "Status", "Priority", f"Next run ({sched.timezone})", "Runs", "Last"
+    )
     for j in jobs:
-        nxt = datetime.fromtimestamp(j.next_run, timezone.utc).strftime("%Y-%m-%d %H:%M") if j.next_run else "-"
+        nxt = datetime.fromtimestamp(j.next_run, tz).strftime("%Y-%m-%d %H:%M") if j.next_run else "-"
         trig = ", ".join(f"{k}={v}" for k, v in j.trigger.items() if v is not None)
-        table.add_row(j.name, j.task, trig, j.status, str(j.priority), nxt, str(j.run_count), j.last_status or "-")
+        table.add_row(
+            j.name,
+            j.task,
+            j.owner or "-",
+            trig,
+            j.status,
+            str(j.priority),
+            nxt,
+            str(j.run_count),
+            j.last_status or "-",
+        )
     console.print(table)
 
 
